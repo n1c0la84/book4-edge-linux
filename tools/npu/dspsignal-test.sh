@@ -30,14 +30,14 @@ echo "== llama.cpp on HTP0 (60 s limit)"
 since=$(date '+%Y-%m-%d %H:%M:%S')
 source "$HOME/src/ext/x1e-npu/scripts/env.sh"
 unset DSPQUEUE_FORCE_V1
-timeout -s INT 60 llama-completion -m "$model" --device HTP0 -ngl 99 -t 2 -n 32 -no-cnv \
-    -p "The three primary colours are" > "$npu/dspsignal-run.log" 2>&1
+timeout --foreground -s INT 60 llama-completion -m "$model" --device HTP0 -ngl 99 -t 2 -n 32 -no-cnv \
+    -p "The three primary colours are" < /dev/null > "$npu/dspsignal-run.log" 2>&1
 rc=$?
 grep -E 'primary|eval time' "$npu/dspsignal-run.log" | sed 's/^/   /'
 echo "== DSP and driver messages"
 journalctl --since "$since" --no-pager -o cat |
-    grep -iE 'dspsignal|Queue Monitor|driver signal|dspqueue.*(error|fail)|No context ID|fastrpc.*(err|fail)' |
-    grep -v wait_signal_locked | head -20
+    grep -iE 'dspsignal|Queue Monitor|driver signal|dspqueue.*(error|fail)|No context ID|fastrpc.*(err|fail)|fatal error|crash detected|Unsigned PD|Successfully opened|created Queue' |
+    grep -v wait_signal_locked | head -30
 if [ $rc = 124 ]; then
     echo "HUNG (stopped after 60 s): reboot now, before anything else."
     exit 1
