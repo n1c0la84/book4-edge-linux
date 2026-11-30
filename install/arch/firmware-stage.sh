@@ -45,7 +45,7 @@ while read -r sum path src; do
     windows:*)
         while IFS= read -r -d '' c; do
             if [ "$(sudo sha256sum "$c" | cut -d' ' -f1)" = "$sum" ]; then found=$c; break; fi
-        done < <(sudo find "$R" -maxdepth 2 -ipath "*/${src#windows:}*/$name" -print0)
+        done < <(sudo find "$R" -maxdepth 3 -ipath "*/${src#windows:}*/$name" -print0)
         ;;
     winsxs:*)
         while IFS= read -r -d '' c; do

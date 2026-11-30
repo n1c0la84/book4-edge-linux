@@ -1,0 +1,316 @@
+From d7ee60e557ab96472dfa9e7b2fef82b84c045ad7 Mon Sep 17 00:00:00 2001
+From: Nicola Nicodemo <nicola084@gmail.com>
+Date: Mon, 30 Nov 2026 14:50:41 +0100
+Subject: [PATCH 2/3] dspqueue: add Queue Monitor support for newer CDSP
+ firmware
+
+---
+ inc/dspqueue_rpc.h               |   2 +
+ src/dspqueue/dspqueue_cpu.c      | 171 ++++++++++++++++++++++++++++++-
+ src/dspqueue/dspqueue_rpc_stub.c |  32 ++++++
+ 3 files changed, 202 insertions(+), 3 deletions(-)
+
+diff --git a/inc/dspqueue_rpc.h b/inc/dspqueue_rpc.h
+index b346b2a..4449661 100644
+--- a/inc/dspqueue_rpc.h
++++ b/inc/dspqueue_rpc.h
+@@ -70,6 +70,8 @@ __QAIC_HEADER_EXPORT AEEResult __QAIC_HEADER(dspqueue_rpc_is_imported)(remote_ha
+ __QAIC_HEADER_EXPORT AEEResult __QAIC_HEADER(dspqueue_rpc_wait_signal)(remote_handle64 _h, int32_t* signal) __QAIC_HEADER_ATTRIBUTE;
+ __QAIC_HEADER_EXPORT AEEResult __QAIC_HEADER(dspqueue_rpc_cancel_wait_signal)(remote_handle64 _h) __QAIC_HEADER_ATTRIBUTE;
+ __QAIC_HEADER_EXPORT AEEResult __QAIC_HEADER(dspqueue_rpc_signal)(remote_handle64 _h) __QAIC_HEADER_ATTRIBUTE;
++__QAIC_HEADER_EXPORT AEEResult __QAIC_HEADER(dspqueue_rpc_queue_monitor)(remote_handle64 _h, uint64_t queue_id, uint32_t* num_read) __QAIC_HEADER_ATTRIBUTE;
++__QAIC_HEADER_EXPORT AEEResult __QAIC_HEADER(dspqueue_rpc_create_queue2)(remote_handle64 _h, uint32_t id, int32_t queue_fd, uint32_t count, uint64_t* queue_id, uint32_t num_configs, const uint32_t* config_enums, int config_enums_len, const uint64_t* config_values, int config_values_len) __QAIC_HEADER_ATTRIBUTE;
+ #ifndef dspqueue_rpc_URI
+ #define dspqueue_rpc_URI "file:///libdspqueue_rpc_skel.so?dspqueue_rpc_skel_handle_invoke&_modver=1.0"
+ #endif /*dspqueue_rpc_URI*/
+diff --git a/src/dspqueue/dspqueue_cpu.c b/src/dspqueue/dspqueue_cpu.c
+index 29a0c98..091d439 100644
+--- a/src/dspqueue/dspqueue_cpu.c
++++ b/src/dspqueue/dspqueue_cpu.c
+@@ -74,6 +74,12 @@ struct dspqueue {
+   int have_wait_counts;
+   int have_driver_signaling;
+   pthread_t error_callback_thread;
++  int have_queue_monitor;
++  pthread_t qm_thread;
++  pthread_mutex_t qm_mutex;
++  pthread_cond_t qm_cond;
++  int qm_pending;
++  int qm_cancel;
+ };
+ 
+ struct dspqueue_domain_queues {
+@@ -154,6 +160,7 @@ static pthread_once_t queues_once = PTHREAD_ONCE_INIT;
+ static void *dspqueue_send_signal_thread(void *arg);
+ static void *dspqueue_receive_signal_thread(void *arg);
+ static void *dspqueue_packet_callback_thread(void *arg);
++static void *dspqueue_queue_monitor_thread(void *arg);
+ 
+ #define QUEUE_CACHE_ALIGN 256
+ #define CACHE_ALIGN_SIZE(x)                                                    \
+@@ -488,6 +495,7 @@ AEEResult dspqueue_create(int domain, uint32_t flags, uint32_t req_queue_size,
+   struct dspqueue_domain_queues *dq = NULL;
+   int packetmutex = 0, packetcond = 0, spacemutex = 0, spacecond = 0;
+   int callbackthread = 0;
++  int qmmutex = 0, qmcond = 0, qmthread = 0;
+   uint32_t queue_count;
+   int queue_mapped = 0;
+   unsigned signals = 0;
+@@ -655,9 +663,28 @@ AEEResult dspqueue_create(int domain, uint32_t flags, uint32_t req_queue_size,
+     if (q->have_driver_signaling) {
+       q->header->flags |= DSPQUEUE_HEADER_FLAG_DRIVER_SIGNALING;
+     }
+-    VERIFY((nErr = dspqueue_rpc_create_queue(dq->dsp_handle, q->id,
+-                                             q->user_queue_fd, queue_count,
+-                                             &q->dsp_id)) == 0);
++    if (!getenv("DSPQUEUE_DISABLE_QM")) {
++      nErr = dspqueue_rpc_create_queue2(dq->dsp_handle, q->id, q->user_queue_fd,
++                                        queue_count, &q->dsp_id, 0, NULL, 0,
++                                        NULL, 0);
++      if (nErr == AEE_SUCCESS) {
++        q->have_queue_monitor = 1;
++        FARF(ALWAYS,
++             "dspqueue: Queue Monitor supported on DSP (create_queue2 succeeded)");
++      } else if ((nErr == AEE_EUNSUPPORTED) ||
++                 (nErr == (int)(DSP_AEE_EOFFSET + AEE_EUNSUPPORTED))) {
++        VERIFY((nErr = dspqueue_rpc_create_queue(dq->dsp_handle, q->id,
++                                                 q->user_queue_fd, queue_count,
++                                                 &q->dsp_id)) == 0);
++      } else {
++        FARF(ERROR, "dspqueue_rpc_create_queue2 failed: 0x%x", nErr);
++        goto bail;
++      }
++    } else {
++      VERIFY((nErr = dspqueue_rpc_create_queue(dq->dsp_handle, q->id,
++                                               q->user_queue_fd, queue_count,
++                                               &q->dsp_id)) == 0);
++    }
+     q->have_wait_counts = 1;
+     // Note that we expect the DSP will support both wait counts and driver
+     // signaling or neither. However we can operate with wait counts only in
+@@ -702,6 +729,20 @@ AEEResult dspqueue_create(int domain, uint32_t flags, uint32_t req_queue_size,
+     callbackthread = 1;
+   }
+ 
++  if (q->have_queue_monitor) {
++    VERIFY((nErr = pthread_mutex_init(&q->qm_mutex, NULL)) == 0);
++    qmmutex = 1;
++    VERIFY((nErr = pthread_cond_init(&q->qm_cond, NULL)) == 0);
++    qmcond = 1;
++    q->qm_pending = 0;
++    q->qm_cancel = 0;
++    pthread_attr_init(&tattr);
++    pthread_attr_setdetachstate(&tattr, PTHREAD_CREATE_JOINABLE);
++    VERIFY((nErr = pthread_create(&q->qm_thread, &tattr,
++                                  dspqueue_queue_monitor_thread, q)) == 0);
++    qmthread = 1;
++  }
++
+   *queue = q;
+   pthread_mutex_lock(&dq->queue_list_mutex);
+   dq->queues[id] = q;
+@@ -713,6 +754,19 @@ AEEResult dspqueue_create(int domain, uint32_t flags, uint32_t req_queue_size,
+ 
+ bail:
+   if (q) {
++    if (qmthread) {
++      pthread_mutex_lock(&q->qm_mutex);
++      q->qm_cancel = 1;
++      pthread_cond_broadcast(&q->qm_cond);
++      pthread_mutex_unlock(&q->qm_mutex);
++      pthread_join(q->qm_thread, NULL);
++    }
++    if (qmcond) {
++      pthread_cond_destroy(&q->qm_cond);
++    }
++    if (qmmutex) {
++      pthread_mutex_destroy(&q->qm_mutex);
++    }
+     if (callbackthread) {
+       if (q->have_driver_signaling) {
+         dspsignal_cancel_wait(domain,
+@@ -935,6 +989,23 @@ AEEResult dspqueue_close(dspqueue_t queue) {
+     VERIFY((uintptr_t)ret == 0);
+   }
+ 
++  if (q->have_queue_monitor) {
++    pthread_mutex_lock(&q->qm_mutex);
++    q->qm_cancel = 1;
++    pthread_cond_broadcast(&q->qm_cond);
++    pthread_mutex_unlock(&q->qm_mutex);
++    nErr = pthread_join(q->qm_thread, NULL);
++    if (nErr && nErr != ESRCH) {
++      FARF(ERROR,
++           "Error: %s: queue monitor thread for queue %p joined with error %d",
++           __func__, q, nErr);
++      goto bail;
++    }
++    nErr = AEE_SUCCESS;
++    pthread_cond_destroy(&q->qm_cond);
++    pthread_mutex_destroy(&q->qm_mutex);
++  }
++
+   if (dq->dsp_error) {
+     // Ignore errors if the process died
+     dspqueue_rpc_destroy_queue(dq->dsp_handle, q->dsp_id);
+@@ -1569,6 +1640,12 @@ AEEResult dspqueue_write_noblock(dspqueue_t queue, uint32_t flags,
+   FARF(LOW, "Queue %u req_packet_count %u", (unsigned)q->id,
+        (unsigned)q->req_packet_count);
+   cache_flush_word(&dq->state->req_packet_count[q->id]);
++  if (q->have_queue_monitor) {
++    pthread_mutex_lock(&q->qm_mutex);
++    q->qm_pending = 1;
++    pthread_cond_signal(&q->qm_cond);
++    pthread_mutex_unlock(&q->qm_mutex);
++  }
+   if (q->have_wait_counts) {
+     // Only send a signal if the other end is potentially waiting
+     barrier_full();
+@@ -2546,6 +2623,12 @@ static void error_callback(struct dspqueue_domain_queues *dq, AEEResult error) {
+   for (i = 0; i <= dq->max_queue; i++) {
+     if ((dq->queues[i] != UNUSED_QUEUE) && (dq->queues[i] != INVALID_QUEUE)) {
+       struct dspqueue *q = dq->queues[i];
++      if (q->have_queue_monitor) {
++        pthread_mutex_lock(&q->qm_mutex);
++        q->qm_cancel = 1;
++        pthread_cond_broadcast(&q->qm_cond);
++        pthread_mutex_unlock(&q->qm_mutex);
++      }
+       // Cancel pending waits
+       if (q->have_driver_signaling) {
+         int s;
+@@ -2750,6 +2833,88 @@ bail:
+   return NULL;
+ }
+ 
++static void *dspqueue_queue_monitor_thread(void *arg) {
++  struct dspqueue *q = (struct dspqueue *)arg;
++  struct dspqueue_domain_queues *dq;
++  struct dspqueue_packet_queue_header *pq = &q->header->req_queue;
++  struct dspqueue_packet_queue_state *read_state =
++      (struct dspqueue_packet_queue_state *)(((uintptr_t)q->header) +
++                                             pq->read_state_offset);
++  struct dspqueue_packet_queue_state *write_state =
++      (struct dspqueue_packet_queue_state *)(((uintptr_t)q->header) +
++                                             pq->write_state_offset);
++  AEEResult nErr = AEE_SUCCESS;
++
++  pthread_mutex_lock(&queues->mutex);
++  dq = dspqueue_domain_queues_lookup(q->domain);
++  pthread_mutex_unlock(&queues->mutex);
++  if (!dq) {
++    return NULL;
++  }
++
++  FARF(ALWAYS, "%s starting for queue %p", __func__, q);
++  while (1) {
++    int badstate_retries = 0;
++
++    pthread_mutex_lock(&q->qm_mutex);
++    while (!q->qm_pending && !q->qm_cancel) {
++      pthread_cond_wait(&q->qm_cond, &q->qm_mutex);
++    }
++    if (q->qm_cancel) {
++      pthread_mutex_unlock(&q->qm_mutex);
++      break;
++    }
++    q->qm_pending = 0;
++    pthread_mutex_unlock(&q->qm_mutex);
++
++    while (!dq->dsp_error) {
++      uint32_t num_read = 0;
++      int canceled = 0;
++
++      pthread_mutex_lock(&q->qm_mutex);
++      canceled = q->qm_cancel;
++      pthread_mutex_unlock(&q->qm_mutex);
++      if (canceled) {
++        goto exit_thread;
++      }
++
++      barrier_full();
++      cache_invalidate_word(&write_state->packet_count);
++      cache_invalidate_word(&read_state->packet_count);
++      if (write_state->packet_count == read_state->packet_count) {
++        break;
++      }
++
++      nErr = dspqueue_rpc_queue_monitor(dq->dsp_handle, q->dsp_id, &num_read);
++      if (nErr == AEE_SUCCESS) {
++        badstate_retries = 0;
++        if (num_read == 0) {
++          break;
++        }
++        continue;
++      }
++
++      if ((nErr == AEE_EBADSTATE) ||
++          (nErr == (AEEResult)(DSP_AEE_EOFFSET + AEE_EBADSTATE))) {
++        if (++badstate_retries > 20) {
++          break;
++        }
++        usleep(1000);
++        continue;
++      }
++
++      FARF(ERROR, "Error 0x%x: dspqueue_rpc_queue_monitor failed (queue %p)",
++           nErr, q);
++      error_callback(dq, nErr);
++      goto exit_thread;
++    }
++  }
++
++exit_thread:
++  FARF(ALWAYS, "%s exiting for queue %p", __func__, q);
++  return NULL;
++}
++
+ static int dspqueue_notif_callback(void *context, int domain, int session,
+                                    remote_rpc_status_flags_t status) {
+   int nErr = AEE_SUCCESS, effec_domain_id = domain;
+diff --git a/src/dspqueue/dspqueue_rpc_stub.c b/src/dspqueue/dspqueue_rpc_stub.c
+index 9c84a16..e2cf508 100644
+--- a/src/dspqueue/dspqueue_rpc_stub.c
++++ b/src/dspqueue/dspqueue_rpc_stub.c
+@@ -560,6 +560,38 @@ __QAIC_STUB_EXPORT AEEResult __QAIC_STUB(dspqueue_rpc_signal)(remote_handle64 _h
+    uint32_t _mid = 8;
+    return _stub_method_5(_handle, _mid);
+ }
++__QAIC_STUB_EXPORT AEEResult __QAIC_STUB(dspqueue_rpc_queue_monitor)(remote_handle64 _handle, uint64_t queue_id, uint32_t* num_read) __QAIC_STUB_ATTRIBUTE {
++   uint32_t _mid = 9;
++   return _stub_method_3(_handle, _mid, (uint64_t*)&queue_id, (uint32_t*)num_read);
++}
++static __inline int _stub_method_create_queue2(remote_handle64 _handle, uint32_t _mid, uint32_t _in0[1], uint32_t _in1[1], uint32_t _in2[1], uint64_t _rout3[1], uint32_t _in4[1], const uint32_t* _in5, int _in5Len, const uint64_t* _in6, int _in6Len) {
++   remote_arg _pra[4] = {0};
++   uint32_t _primIn[6] = {0};
++   uint64_t _primROut[1] = {0};
++   int _nErr = 0;
++   _pra[0].buf.pv = (void*)_primIn;
++   _pra[0].buf.nLen = sizeof(_primIn);
++   _COPY(_primIn, 0, _in0, 0, 4);
++   _COPY(_primIn, 4, _in1, 0, 4);
++   _COPY(_primIn, 8, _in2, 0, 4);
++   _COPY(_primIn, 12, _in4, 0, 4);
++   _COPY(_primIn, 16, &_in5Len, 0, 4);
++   _COPY(_primIn, 20, &_in6Len, 0, 4);
++   _pra[1].buf.pv = (void*)_in5;
++   _pra[1].buf.nLen = (size_t)_in5Len * sizeof(uint32_t);
++   _pra[2].buf.pv = (void*)_in6;
++   _pra[2].buf.nLen = (size_t)_in6Len * sizeof(uint64_t);
++   _pra[3].buf.pv = (void*)_primROut;
++   _pra[3].buf.nLen = sizeof(_primROut);
++   _TRY(_nErr, __QAIC_REMOTE(remote_handle64_invoke)(_handle, REMOTE_SCALARS_MAKEX(0, _mid, 3, 1, 0, 0), _pra));
++   _COPY(_rout3, 0, _primROut, 0, 8);
++   _CATCH(_nErr) {}
++   return _nErr;
++}
++__QAIC_STUB_EXPORT AEEResult __QAIC_STUB(dspqueue_rpc_create_queue2)(remote_handle64 _handle, uint32_t id, int32_t queue_fd, uint32_t count, uint64_t* queue_id, uint32_t num_configs, const uint32_t* config_enums, int config_enums_len, const uint64_t* config_values, int config_values_len) __QAIC_STUB_ATTRIBUTE {
++   uint32_t _mid = 10;
++   return _stub_method_create_queue2(_handle, _mid, (uint32_t*)&id, (uint32_t*)&queue_fd, (uint32_t*)&count, (uint64_t*)queue_id, (uint32_t*)&num_configs, config_enums, config_enums_len, config_values, config_values_len);
++}
+ #ifdef __cplusplus
+ }
+ #endif
+-- 
+2.56.1
+

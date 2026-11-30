@@ -9,7 +9,7 @@
 # Services are enabled by the migration script (Arch packages do not enable
 # units by themselves); see book4-edge.install for the list.
 pkgname=book4-edge
-pkgver=r706.1a2adc3
+pkgver=r712.db94dcb
 pkgrel=1
 pkgdesc='Galaxy Book4 Edge 14": audio (UCM, PipeWire), sleep, battery, keyboard, fingerprint and boot-time services'
 arch=(any)
@@ -20,6 +20,7 @@ depends=(bash systemd pipewire pipewire-audio wireplumber rtkit swh-plugins
 optdepends=('keyd: Copilot key as Super'
             'fprintd: fingerprint reader daemon (book4-fingerprint-import, book4-resume-check)'
             'libfprint-sdcp: the fingerprint reader (book4-fingerprint-import)'
+            'fastrpc: Hexagon NPU (libcdsprpc) and ADSP sensor daemon'
             'linux-book4: the kernel whose extra modules book4-el2-sleep loads')
 backup=(etc/keyd/book4.conf
         etc/UPower/UPower.conf.d/70-book4.conf
@@ -77,6 +78,8 @@ package() {
   install -Dm644 "$u/standby/90-book4-usb-nowake.rules"      "$L/udev/rules.d/90-book4-usb-nowake.rules"
   install -Dm644 "$u/battery/91-book4-boost.rules"           "$L/udev/rules.d/91-book4-boost.rules"
   install -Dm644 "$u/keyboard/99-book4-keyboard.rules"       "$L/udev/rules.d/99-book4-keyboard.rules"
+  install -Dm644 "$u/npu/70-book4-fastrpc.rules"             "$L/udev/rules.d/70-book4-fastrpc.rules"
+  install -Dm644 "$u/npu/70-book4-fastrpc.yaml"              "$pkgdir/usr/share/qcom/conf.d/70-book4.yaml"
   for f in book4-no-battmgr book4-no-pwrlmts book4-spss-nvm; do
     install -Dm644 "$u/modprobe/$f.conf" "$L/modprobe.d/$f.conf"
   done

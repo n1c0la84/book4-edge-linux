@@ -1,29 +1,45 @@
 # SPDX-License-Identifier: GPL-2.0-only
-# fastrpc: Qualcomm's FastRPC userspace (adsprpcd, cdsprpcd, libadsprpc ...)
-# for the ambient light sensor (adsprpcd sensorspd adsp, docs/sensors.md).
-# Pinned to the commit Rafael Meneses ships for the Galaxy Book4 Edge 16"
-# (github.com/rafaelmnz/SB4-Edge-Linux, build-fastrpc.sh).
-# Only the programs and libraries are packaged: upstream's udev rules and
-# systemd units start cdsprpcd by themselves, which crashed the CDSP on other
-# X1E laptops (jglathe/linux_ms_dev_kit#102). Nothing here starts on its own.
+# fastrpc: Qualcomm's FastRPC userspace (adsprpcd, cdsprpcd, libadsprpc, libcdsprpc ...)
+# for the ambient light sensor (adsprpcd sensorspd adsp, docs/sensors.md) and
+# Hexagon NPU (dspsignal, Queue Monitor and extended memory-map flags).
+# Pinned to v1.0.9 (89508ea). Only the programs and libraries are packaged:
+# upstream's udev rules and systemd units start cdsprpcd by themselves, which
+# crashed the CDSP on other X1E laptops (jglathe/linux_ms_dev_kit#102).
+# Book4's udev rule lives in book4-edge instead. Nothing here starts on its own.
 #
 #   cd packages/fastrpc && makepkg -f
 pkgname=fastrpc
 _commit=89508eaeed55833bcb381fafa91e2224201f4ad7
 pkgver=r402.89508ea
-pkgrel=1
-pkgdesc='Qualcomm FastRPC userspace (adsprpcd, cdsprpcd and libraries), without auto-start rules'
+pkgrel=2
+pkgdesc='Qualcomm FastRPC userspace (adsprpcd, cdsprpcd and NPU/dspqueue-patched libraries), without auto-start rules'
 arch=(aarch64)
 url='https://github.com/quic/fastrpc'
 license=(BSD-3-Clause)
 depends=(glibc libyaml libbsd)
 makedepends=(git autoconf automake libtool pkgconf)
-source=("fastrpc::git+https://github.com/quic/fastrpc.git#commit=$_commit")
-sha256sums=(SKIP)
+source=("fastrpc::git+https://github.com/quic/fastrpc.git#commit=$_commit"
+        '0001-dspsignal-implement-the-ioctls-for-the-book4-kernel-.patch'
+        '0002-dspqueue-add-Queue-Monitor-support-for-newer-CDSP-fi.patch'
+        '0003-fastrpc-allow-extended-memory-map-flags-17-18.patch')
+sha256sums=('SKIP'
+            'fe66358b1221c26ba09ebce3f854bc61aae19811e5ef7fa04703f5a24d242e7b'
+            'e011bb693fd0ad0aef9436e044263a2ebeb93938005172272200f0093a820691'
+            'b7641087321664d3c67b0021a3d5c05b3ad95b6e260688a64f3a22e7b745abd7')
 
 pkgver() {
   cd fastrpc
   printf 'r%s.%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd fastrpc
+  for p in \
+    0001-dspsignal-implement-the-ioctls-for-the-book4-kernel-.patch \
+    0002-dspqueue-add-Queue-Monitor-support-for-newer-CDSP-fi.patch \
+    0003-fastrpc-allow-extended-memory-map-flags-17-18.patch; do
+    patch -Np1 -i "$srcdir/$p"
+  done
 }
 
 build() {

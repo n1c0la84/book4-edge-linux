@@ -1,0 +1,25 @@
+From c1997abe39a5d9b18cf8efe426a757dc4c167f28 Mon Sep 17 00:00:00 2001
+From: Nicola Nicodemo <nicola084@gmail.com>
+Date: Mon, 30 Nov 2026 14:50:41 +0100
+Subject: [PATCH 3/3] fastrpc: allow extended memory map flags (17, 18)
+
+---
+ inc/fastrpc_internal.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/inc/fastrpc_internal.h b/inc/fastrpc_internal.h
+index c7598f8..d968ca6 100644
+--- a/inc/fastrpc_internal.h
++++ b/inc/fastrpc_internal.h
+@@ -52,7 +52,7 @@
+ #define REMOTE_MAP_MAX_FLAG REMOTE_MAP_MEM_STATIC + 1
+ 
+ /* Max value of fastrpc_map_flags, used to validate range of supported flags */
+-#define FASTRPC_MAP_MAX FASTRPC_MAP_FD_NOMAP + 1
++#define FASTRPC_MAP_MAX FASTRPC_MAP_FD_NOMAP + 3
+ 
+ #if !(defined __qdsp6__) && !(defined __hexagon__)
+ static __inline uint32_t Q6_R_cl0_R(uint32_t num) {
+-- 
+2.56.1
+

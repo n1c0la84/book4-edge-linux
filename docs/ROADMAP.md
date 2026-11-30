@@ -1,4 +1,4 @@
-# Roadmap (updated 26 November 2026)
+# Roadmap (updated 30 November 2026)
 
 The single list of what to do on this laptop, in order, and where it is
 heading. It replaces `PLAN.md`. Evidence and history are in
@@ -16,13 +16,13 @@ stock system and survives its updates:
 
 | Part of the layer | What | Lives in |
 |---|---|---|
-| `linux-book4` (shrinks to nothing once `linux-omarchy` covers it) | 7.3 kernel with Samsung EC/emuec, 14" DT, sleep/memlat/EL2 patches and out-of-tree sleep modules | `packages/linux-book4/` |
-| `book4-edge` | UCM and PipeWire audio (speakers, mic noise suppression, clock fix), udev rules, modprobe blacklists, sleep log, resume check, drain logger, battery warnings, crash log, Bluetooth address, fingerprint import, oomd slice | `packages/book4-edge/`, `userspace/` |
+| `linux-book4` (shrinks to nothing once `linux-omarchy` covers it) | 7.3 kernel with Samsung EC/emuec, 14" DT, sleep/memlat/EL2/dspsignal patches and out-of-tree sleep modules | `packages/linux-book4/` |
+| `book4-edge` | UCM and PipeWire audio (speakers, mic noise suppression, clock fix), udev rules (including NPU `fastrpc-cdsp`/`dma_heap`), FastRPC board YAML, modprobe blacklists, sleep log, resume check, drain logger, battery warnings, crash log, Bluetooth address, fingerprint import, `book4-refresh`, oomd slice | `packages/book4-edge/`, `userspace/` |
 | `book4-edge-boot` | `book4-boot`, EL2 DTB overlay and pacman hooks for Limine EL2 UKIs (`/boot`, `sda7`) and fallback Arch GRUB (`sda4`) | `packages/book4-edge-boot/`, `userspace/boot/arch/` |
 | `book4-edge-el2` (optional) | EL2 boot chain (UEFI Shell, `qebspil`, `slbounce`, Limine and GRUB startup scripts) for KVM and EL2 sleep | `packages/book4-edge-el2/`, `userspace/el2/` |
-| `book4-sensors` + `fastrpc`, `libssc-book4`, `iio-sensor-proxy-book4` | ambient light sensor (VEML3328 via SSC) and `book4-autobrightness` | `packages/book4-sensors/`, `userspace/sensors/` |
+| `fastrpc`, `book4-sensors`, `libssc-book4`, `iio-sensor-proxy-book4` | FastRPC userspace with `dspsignal` + Queue Monitor + extended map flags (ADSP sensors + CDSP NPU), ambient light sensor (VEML3328 via SSC) and `book4-autobrightness` | `packages/fastrpc/`, `packages/book4-sensors/`, `userspace/sensors/` |
 | `libfprint-sdcp` | `libfprint` MR !547 (SDCP v2) for the EgisTec `1c7a:05a1` fingerprint reader | `packages/libfprint-sdcp/` |
-| `book4-edge-firmware` (local only, never published) | ADSP/CDSP/GPU firmware, `tcblaunch.exe`, sensor config/registry from this laptop's Windows + Wi-Fi `c5-00302` | `packages/book4-edge-firmware/`, `install/arch/firmware-stage.sh` |
+| `book4-edge-firmware` (local only, never published) | ADSP/CDSP/GPU firmware, CDSP user-PD runtime shells, `tcblaunch.exe`, sensor config/registry from this laptop's Windows + Wi-Fi `c5-00302` | `packages/book4-edge-firmware/`, `install/arch/firmware-stage.sh` |
 
 A stock install on the 14" today: boots to the installer at EL1 and picks
 our tree by itself (17 November), but has no Wi-Fi, GPU, sound or CDSP
@@ -32,17 +32,18 @@ loads `qcom_adsp_pwr_lmts` (which crashes this ADSP). Each of those is a
 line in "Kernel and upstream" below; the layer covers them until upstream
 does.
 
-## Status (26 November 2026)
+## Status (30 November 2026)
 
 | Step | State |
 |---|---|
-| 1. Kernel 7.3 daily (`linux-book4`), 7.2 as fallback | **done** (`7.3.4-4`, PD retry + unplug quiesce + CTCU off + audioreach revert + Iris + memlat) |
+| 1. Kernel 7.3 daily (`linux-book4`), 7.2 as fallback | **done** (`7.3.4-5`, PD retry + unplug quiesce + CTCU off + audioreach revert + Iris + memlat + UFS clk8 + soundwire-qcom + dspsignal) |
 | 2. Omarchy 4.5, its repositories, `omarchy-update` | **done** (`arch-45` on two-device btrfs `sda5` + `sda6`, 196 GB) |
 | 3. Boot on Arch: Limine + EL2 UKIs default, Arch GRUB fallback | **done** (23 Nov: `sda4` split to 512 MiB ext4 + `sda7` 1.5 GiB `BOOK4ESP` `/boot`; `book4-edge-boot` + `book4-edge-el2` hooks manage Limine and GRUB; no `cutmem` needed on Limine) |
 | 4. Retire and delete Fedora | **done** (23 Nov: `root`, `home`, `arch` subvolumes and Fedora `/boot` files deleted; archive in `~/fedora-archive/`, [fedora-retired.md](fedora-retired.md)) |
 | 5. Book4 layer packaged and published online | **done** (10 packages in `packages/`; 9 public packages in signed online `[book4]`, `book4-edge-firmware` local-only; [packages-online.md](packages-online.md)) |
 | 6. Ambient light sensor + automatic brightness | **done** (25 Nov: works at EL1 and EL2 via `book4-sensors` + `book4-autobrightness`; [sensors.md](sensors.md)) |
-| 7. Omarchy's own kernel (`linux-omarchy`) with our layer | **in progress** (`qcom_tsens` initramfs crash verified fixed on 7.3-79, 25 Nov; waiting on EC/charging/AOSD/audio gaps) |
+| 7. Hexagon NPU (`HTP0`) | **done & packaged** (30 Nov: kernel `0041` `dspsignal` + `fastrpc` Queue Monitor / extended map flags + `book4-edge` NPU rules/YAML + `book4-edge-firmware` CDSP shells; `llama.cpp` `HTP0` `138.98 / 47.54 tok/s`, reported to `qualcomm/fastrpc#377`) |
+| 8. Omarchy's own kernel (`linux-omarchy`) with our layer | **in progress** (`7.3.6-6` EL1 speakers + charging work; `pm_test=devices` passes, `pm_test=platform` fails/loses UFS in `late`/`noirq`, reported on `arewearmyet#10`) |
 
 Problems from these steps:
 
@@ -325,7 +326,9 @@ used for the 4.5 upgrade covers that need for now.
 - **External monitor over USB-C** (AUX timeouts; Rafael has the same
   failure on the 16"; linux-omarchy has many DP/PHY fixes).
 - **Headset microphone** on the jack.
-- **NPU** (dspqueue hang; dspsignal written, untested).
+- ~~**NPU**~~: **done (30 Nov)** — `dspsignal` (`0041`) + Queue Monitor & extended
+  map flags (`fastrpc`), udev/YAML (`book4-edge`), and `c1-00078` CDSP shells
+  (`book4-edge-firmware`); `llama.cpp` `HTP0` runs cleanly (`qualcomm/fastrpc#377`).
 - **Speaker VI feedback** (right pair works on the test branch).
 - **Hibernation** (resume resets; low priority).
 - **USB-C controller / SoundWire clash after sleep** ([TODO.md](TODO.md),

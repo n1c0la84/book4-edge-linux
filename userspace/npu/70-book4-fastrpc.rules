@@ -1,0 +1,3 @@
+# NPU access for the fastrpc group (cdsp + system DMA heap)
+SUBSYSTEM=="misc", KERNEL=="fastrpc-cdsp*", GROUP="fastrpc", MODE="0660"
+SUBSYSTEM=="dma_heap", KERNEL=="system", GROUP="fastrpc", MODE="0660"

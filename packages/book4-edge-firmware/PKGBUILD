@@ -14,12 +14,14 @@
 # moved System32 on to 9882) goes to /usr/lib/book4/; book4-el2
 # (book4-edge-el2) copies it and the ADSP/CDSP images to the ESP.
 # The ambient light sensor's Qualcomm Sensor Core config (qcsensorsconfigcrd8380:
-# JSON, sns_reg_config, socinfo) and the registry Windows generated from it
-# go to /usr/share/book4/sensors/ (docs/sensors.md; book4-sensors-setup).
+# JSON, sns_reg_config, socinfo), the registry Windows generated from it, and
+# the CDSP FastRPC user-PD runtime shells/libraries (qcnspmcdm_ext_cdsp8380:
+# CDSP.HT.2.9.c1-00078-HAMOA-1) go to /usr/share/book4/sensors/ and
+# /usr/share/qcom/x1e80100/dsp/cdsp/ (docs/sensors.md; book4-sensors-setup).
 pkgname=book4-edge-firmware
-pkgver=2026.11.23
+pkgver=2026.11.30
 pkgrel=1
-pkgdesc='Galaxy Book4 Edge 14": ADSP/CDSP/GPU firmware and tcblaunch.exe from its own Windows, Wi-Fi c5-00302, audio topology alias, ambient light sensor config and registry (local only)'
+pkgdesc='Galaxy Book4 Edge 14": ADSP/CDSP/GPU firmware, CDSP user-PD shells and tcblaunch.exe from its own Windows, Wi-Fi c5-00302, audio topology alias, ambient light sensor config and registry (local only)'
 arch=(any)
 license=(LicenseRef-proprietary)
 depends=(linux-firmware-qcom)
