@@ -331,6 +331,7 @@ limine() {   # [space-separated RELs to leave out] [--print]; /boot (sda4) mount
     for f in "$LESP"/EFI/Linux/book4-*-el2.efi; do
         [ -e "$f" ] || continue
         r=${f##*/book4-}; r=${r%-el2.efi}
+        [ -e "$LESP/book4/.uki-$r.sum" ] || continue
         [[ " ${ok[*]} " == *" $r "* ]] || { rm -f "$f" "$LESP/book4/.uki-$r.sum"; log "Limine: removed UKI $r"; }
     done
     for f in "$LESP"/book4/*/"$MARK"; do

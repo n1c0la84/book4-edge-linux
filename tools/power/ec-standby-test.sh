@@ -32,7 +32,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 rel=$(uname -r)
 daily=/boot/EFI/Linux/book4-$rel-el2.efi
-test_uki=/boot/EFI/Linux/book4-ecstandby-el2.efi
+test_uki=/boot/EFI/Linux/test-ecstandby-el2.efi
 extra=/etc/book4/limine-extra.conf
 hook=/usr/lib/systemd/system-sleep/book4-ec-standby
 slog=/usr/lib/systemd/system-sleep/book4-sleep-log
@@ -55,7 +55,7 @@ status)
     exit 0 ;;
 undo)
     sudo -v
-    sudo rm -f "$test_uki" "$hook" /run/book4-ec-standby
+    sudo rm -f "$test_uki" /boot/EFI/Linux/book4-ecstandby-el2.efi "$hook" /run/book4-ec-standby
     drop_entry
     sudo book4-boot menu
     echo "Removed the test UKI, its Limine entry and the hook."
@@ -94,7 +94,7 @@ $begin (EC standby inputs; 'undo' removes this)
 /Omarchy ($rel) - EC standby test, MODS + HPDC
     protocol: efi
     resolution: 1024x768
-    path: boot():/EFI/Linux/book4-ecstandby-el2.efi
+    path: boot():/EFI/Linux/test-ecstandby-el2.efi
 $end
 EOF
 sudo book4-boot menu
