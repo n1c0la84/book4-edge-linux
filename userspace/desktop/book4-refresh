@@ -1,0 +1,443 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+# Automatic refresh-rate switching for the Galaxy Book4 Edge 14" (eDP-1):
+# 60 Hz extended-vblank on battery (~1.3 W saved), 120 Hz native on AC.
+#
+# Usage:
+#   book4-refresh [daemon]   event-driven daemon (default)
+#   book4-refresh status     show power source, override, modeline, active mode
+#   book4-refresh 60|120     pin refresh rate until 'auto' or reboot
+#   book4-refresh auto       clear pin and apply AC/battery target
+import errno
+import glob
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+AC_ONLINE = Path("/sys/class/power_supply/samsung-galaxybook-ac/online")
+RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+OVERRIDE_FILE = RUNTIME_DIR / "book4-refresh.override"
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def find_edid_path():
+    preferred = sorted(glob.glob("/sys/class/drm/card*-eDP-1/edid"))
+    for p in preferred:
+        if Path(p).is_file():
+            return Path(p)
+    for st in sorted(glob.glob("/sys/class/drm/card*-eDP-*/status")):
+        try:
+            if Path(st).read_text().strip() == "connected":
+                edid = Path(st).with_name("edid")
+                if edid.is_file():
+                    return edid
+        except OSError:
+            continue
+    return None
+
+
+def build_ext_vblank_60_modeline():
+    edid_path = find_edid_path()
+    if not edid_path:
+        raise RuntimeError("no connected eDP EDID found")
+    edid = edid_path.read_bytes()
+    if len(edid) < 128:
+        raise RuntimeError(f"short EDID ({len(edid)} B) at {edid_path}")
+
+    d = edid[54:72]
+    pclk_khz = (d[0] | (d[1] << 8)) * 10
+    if pclk_khz == 0:
+        raise RuntimeError("EDID primary DTD has zero pixel clock")
+    hact = d[2] | ((d[4] & 0xF0) << 4)
+    hbl = d[3] | ((d[4] & 0x0F) << 8)
+    vact = d[5] | ((d[7] & 0xF0) << 4)
+    vbl = d[6] | ((d[7] & 0x0F) << 8)
+    hfp = d[8] | ((d[11] & 0xC0) << 2)
+    hsw = d[9] | ((d[11] & 0x30) << 4)
+    vfp = (d[10] >> 4) | ((d[11] & 0x0C) << 2)
+    vsw = (d[10] & 0x0F) | ((d[11] & 0x03) << 4)
+    flags = d[17]
+    hpol = "+hsync" if (flags & 0x02) else "-hsync"
+    vpol = "+vsync" if (flags & 0x04) else "-vsync"
+
+    htot = hact + hbl
+    vtot = vact + vbl
+    hss = hact + hfp
+    hse = hss + hsw
+    vss = vact + vfp
+    vse = vss + vsw
+    native_hz = (pclk_khz * 1000.0) / (htot * vtot)
+
+    vmin = vmax = None
+    for off in (72, 90, 108):
+        desc = edid[off:off + 18]
+        if desc[0] == 0 and desc[1] == 0 and desc[3] == 0xFD:
+            vmin, vmax = desc[5], desc[6]
+            break
+
+    if (hact, vact) != (2880, 1800):
+        raise RuntimeError(f"unexpected panel resolution {hact}x{vact}")
+    if not (115.0 <= native_hz <= 125.0):
+        raise RuntimeError(f"unexpected native refresh {native_hz:.2f} Hz")
+    if vmin is None or not (vmin <= 60 <= vmax):
+        raise RuntimeError(f"panel EDID range {vmin}-{vmax} Hz does not cover 60 Hz")
+
+    vtot60 = vtot * 2
+    vss60 = vss + vtot
+    vse60 = vse + vtot
+    return (
+        f"modeline {pclk_khz / 1000:.2f} "
+        f"{hact} {hss} {hse} {htot} "
+        f"{vact} {vss60} {vse60} {vtot60} "
+        f"{hpol} {vpol}"
+    )
+
+
+def get_on_battery(sys_bus=None):
+    try:
+        val = AC_ONLINE.read_text().strip()
+        if val in ("0", "1"):
+            return val == "0"
+    except OSError:
+        pass
+    try:
+        bus = sys_bus or Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        res = bus.call_sync(
+            "org.freedesktop.UPower",
+            "/org/freedesktop/UPower",
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            GLib.Variant("(ss)", ("org.freedesktop.UPower", "OnBattery")),
+            GLib.VariantType("(v)"),
+            Gio.DBusCallFlags.NONE,
+            -1,
+            None,
+        )
+        return bool(res.unpack()[0])
+    except Exception:
+        return None
+
+
+def read_override():
+    try:
+        val = OVERRIDE_FILE.read_text().strip()
+        if val in ("60", "120"):
+            return int(val)
+    except OSError:
+        pass
+    return None
+
+
+def get_hypr_env():
+    env = os.environ.copy()
+    hypr_dir = RUNTIME_DIR / "hypr"
+    sig = env.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if sig and (hypr_dir / sig / ".socket.sock").exists():
+        return env, hypr_dir / sig / ".socket2.sock"
+
+    candidates = []
+    if hypr_dir.is_dir():
+        for d in hypr_dir.iterdir():
+            sock1 = d / ".socket.sock"
+            if d.is_dir() and sock1.exists():
+                try:
+                    candidates.append((d.stat().st_mtime, d.name, d / ".socket2.sock"))
+                except OSError:
+                    continue
+    if candidates:
+        candidates.sort(reverse=True)
+        _, sig, sock2 = candidates[0]
+        env["HYPRLAND_INSTANCE_SIGNATURE"] = sig
+        return env, sock2
+    return env, None
+
+
+def run_hyprctl(args, env=None):
+    if env is None:
+        env, _ = get_hypr_env()
+    return subprocess.run(
+        ["hyprctl", *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+
+
+def find_edp_monitor(env=None):
+    res = run_hyprctl(["monitors", "all", "-j"], env=env)
+    if res.returncode != 0:
+        raise RuntimeError(f"hyprctl monitors failed: {res.stderr.strip() or res.stdout.strip()}")
+    monitors = json.loads(res.stdout)
+    for m in monitors:
+        if str(m.get("name", "")).startswith("eDP-"):
+            return m
+    return None
+
+
+def apply_target(reason, modeline_60, sys_bus=None):
+    env, _ = get_hypr_env()
+    mon = find_edp_monitor(env=env)
+    if not mon:
+        return
+
+    name = mon["name"]
+    if mon.get("disabled", False) or not mon.get("dpmsStatus", True):
+        return
+    if mon.get("width") != 2880 or mon.get("height") != 1800:
+        return
+
+    override = read_override()
+    on_battery = get_on_battery(sys_bus)
+    if override is not None:
+        target = override
+    elif on_battery is not None:
+        target = 60 if on_battery else 120
+    else:
+        return
+
+    cur_hz = float(mon.get("refreshRate", 0.0))
+    if abs(cur_hz - target) < 1.5:
+        return
+
+    mode = modeline_60 if target == 60 else "preferred"
+    x = int(mon.get("x", 0))
+    y = int(mon.get("y", 0))
+    scale = f"{float(mon.get('scale', 1)):g}"
+    transform = int(mon.get("transform", 0))
+
+    lua = (
+        f'hl.monitor({{ output = "{name}", mode = "{mode}", '
+        f'position = "{x}x{y}", scale = {scale}, transform = {transform} }})'
+    )
+    sw = run_hyprctl(["eval", lua], env=env)
+    if sw.returncode != 0 or sw.stdout.strip() != "ok":
+        log(f"{name}: hyprctl eval failed (rc={sw.returncode}): {sw.stdout.strip()} {sw.stderr.strip()}")
+        return
+
+    src = "battery" if on_battery else ("AC" if on_battery is False else "unknown")
+    extra = ", override" if override is not None else ""
+    log(f"{name}: {cur_hz:.2f} -> {target} Hz ({reason}, {src}{extra})")
+
+
+class RefreshDaemon:
+    def __init__(self, modeline_60):
+        self.modeline_60 = modeline_60
+        self.loop = GLib.MainLoop()
+        self.sys_bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        self.apply_source = 0
+        self.pending_reason = None
+        self.sock = None
+        self.sock_watch = 0
+        self.reconnect_source = 0
+        self.sock_buf = b""
+
+        self.sys_bus.signal_subscribe(
+            "org.freedesktop.UPower",
+            "org.freedesktop.DBus.Properties",
+            "PropertiesChanged",
+            "/org/freedesktop/UPower",
+            None,
+            Gio.DBusSignalFlags.NONE,
+            self.on_upower_props,
+        )
+        self.sys_bus.signal_subscribe(
+            "org.freedesktop.login1",
+            "org.freedesktop.login1.Manager",
+            "PrepareForSleep",
+            "/org/freedesktop/login1",
+            None,
+            Gio.DBusSignalFlags.NONE,
+            self.on_prepare_sleep,
+        )
+
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self.quit)
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, self.quit)
+
+        self.connect_hypr_socket(initial=True)
+        try:
+            apply_target("startup", self.modeline_60, self.sys_bus)
+        except Exception as e:
+            log(f"startup apply skipped: {e}")
+
+    def quit(self, *_):
+        self.close_hypr_socket()
+        self.loop.quit()
+        return GLib.SOURCE_REMOVE
+
+    def schedule_apply(self, reason, delay_ms):
+        if self.apply_source:
+            GLib.source_remove(self.apply_source)
+        self.pending_reason = reason
+        self.apply_source = GLib.timeout_add(delay_ms, self.run_scheduled_apply)
+
+    def run_scheduled_apply(self):
+        self.apply_source = 0
+        reason = self.pending_reason or "event"
+        self.pending_reason = None
+        try:
+            apply_target(reason, self.modeline_60, self.sys_bus)
+        except Exception as e:
+            log(f"{reason} apply failed: {e}")
+        return GLib.SOURCE_REMOVE
+
+    def on_upower_props(self, _conn, _sender, _path, _iface, _signal, params):
+        _, changed, _ = params.unpack()
+        if "OnBattery" in changed:
+            self.schedule_apply("upower", 300)
+
+    def on_prepare_sleep(self, _conn, _sender, _path, _iface, _signal, params):
+        going_to_sleep = params.unpack()[0]
+        if not going_to_sleep:
+            self.schedule_apply("resume", 1500)
+
+    def close_hypr_socket(self):
+        if self.sock_watch:
+            GLib.source_remove(self.sock_watch)
+            self.sock_watch = 0
+        if self.sock is not None:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+            self.sock = None
+        self.sock_buf = b""
+
+    def schedule_reconnect(self):
+        if not self.reconnect_source:
+            self.reconnect_source = GLib.timeout_add_seconds(2, self.on_reconnect_timer)
+
+    def on_reconnect_timer(self):
+        self.reconnect_source = 0
+        if self.connect_hypr_socket(initial=False):
+            self.schedule_apply("reconnect", 500)
+        return GLib.SOURCE_REMOVE
+
+    def connect_hypr_socket(self, initial=False):
+        self.close_hypr_socket()
+        _, sock2 = get_hypr_env()
+        if not sock2 or not sock2.exists():
+            self.schedule_reconnect()
+            return False
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            s.connect(str(sock2))
+            s.setblocking(False)
+        except OSError as e:
+            s.close()
+            if not initial:
+                log(f"hypr socket reconnect failed: {e}")
+            self.schedule_reconnect()
+            return False
+        self.sock = s
+        self.sock_watch = GLib.io_add_watch(
+            s.fileno(),
+            GLib.IOCondition.IN | GLib.IOCondition.ERR | GLib.IOCondition.HUP,
+            self.on_hypr_event,
+        )
+        return True
+
+    def on_hypr_event(self, _fd, cond):
+        if cond & (GLib.IOCondition.ERR | GLib.IOCondition.HUP) and not (cond & GLib.IOCondition.IN):
+            self.close_hypr_socket()
+            self.schedule_reconnect()
+            return GLib.SOURCE_REMOVE
+
+        while True:
+            try:
+                chunk = self.sock.recv(4096)
+            except BlockingIOError:
+                break
+            except OSError as e:
+                if e.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    break
+                chunk = b""
+
+            if not chunk:
+                self.close_hypr_socket()
+                self.schedule_reconnect()
+                return GLib.SOURCE_REMOVE
+
+            self.sock_buf += chunk
+            while b"\n" in self.sock_buf:
+                line, self.sock_buf = self.sock_buf.split(b"\n", 1)
+                self.handle_hypr_line(line.decode("utf-8", errors="ignore"))
+        return GLib.SOURCE_CONTINUE
+
+    def handle_hypr_line(self, line):
+        if line.startswith("configreloaded>>"):
+            self.schedule_apply("hypr", 500)
+        elif line.startswith("monitoradded>>"):
+            payload = line.split(">>", 1)[1]
+            if payload.startswith("eDP-"):
+                self.schedule_apply("hypr", 500)
+        elif line.startswith("monitoraddedv2>>"):
+            payload = line.split(">>", 1)[1]
+            if ",eDP-" in payload:
+                self.schedule_apply("hypr", 500)
+
+    def run(self):
+        self.loop.run()
+
+
+def cmd_status(modeline_60):
+    on_batt = get_on_battery()
+    pwr = "battery" if on_batt else ("AC" if on_batt is False else "unknown")
+    ov = read_override()
+    print(f"power:    {pwr}")
+    print(f"override: {ov if ov is not None else 'none'}")
+    print(f"modeline: {modeline_60}")
+    try:
+        mon = find_edp_monitor()
+        if mon:
+            print(
+                f"active:   {mon['name']} {mon['width']}x{mon['height']}@{mon['refreshRate']:.2f} Hz "
+                f"(disabled={mon.get('disabled')}, dpms={mon.get('dpmsStatus')}, "
+                f"pos={mon.get('x')}x{mon.get('y')}, scale={mon.get('scale'):g})"
+            )
+        else:
+            print("active:   no eDP monitor found")
+    except Exception as e:
+        print(f"active:   unavailable ({e})")
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "daemon"
+    if cmd not in ("daemon", "status", "60", "120", "auto") or len(sys.argv) > 2:
+        print("usage: book4-refresh [daemon|status|60|120|auto]", file=sys.stderr)
+        return 2
+
+    modeline_60 = build_ext_vblank_60_modeline()
+    if cmd == "status":
+        cmd_status(modeline_60)
+        return 0
+    if cmd in ("60", "120"):
+        OVERRIDE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        OVERRIDE_FILE.write_text(f"{cmd}\n")
+        apply_target("cli", modeline_60)
+        return 0
+    if cmd == "auto":
+        try:
+            OVERRIDE_FILE.unlink()
+        except FileNotFoundError:
+            pass
+        apply_target("cli", modeline_60)
+        return 0
+
+    RefreshDaemon(modeline_60).run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
