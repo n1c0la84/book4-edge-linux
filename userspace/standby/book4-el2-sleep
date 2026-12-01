@@ -7,11 +7,17 @@ modprobe el1tmr
 modprobe -q qcom_generic_ext 2>/dev/null && modprobe -q scmi_qcom_memlat_devfreq 2>/dev/null || true
 already_held=0
 [ -d /sys/module/icc_hold ] && already_held=1
-modprobe icc_hold nodes=/soc@0/ufshc@1d84000 tag=3
+# clks=ref_clk keeps UFS's RPMh XO buffer (clk8) on through s2idle: since
+# f07317a8d57f (linux-book4 7.3.4-5) it goes off, and the UFS PHY then
+# sometimes fails to resume, taking the root disk (1 December 2026).
+modprobe icc_hold nodes=/soc@0/ufshc@1d84000 tag=3 clks=ref_clk
 # Without a verified hold, releasing the boot votes breaks UFS on resume.
 if [ "$already_held" = 0 ] && ! dmesg | grep -q 'icc_hold: holding [1-9][0-9]* paths (tag 3)'; then
     echo "icc_hold holds no UFS path; boot votes NOT released" >&2; exit 1
 fi
+# An older icc_hold ignores clks=: say so (the disk can be lost on resume).
+dmesg | grep -q 'icc_hold: holding .*ufshc@1d84000 clock ref_clk' ||
+    echo "icc_hold holds no UFS ref_clk: UFS may fail to resume from s2idle" >&2
 # Release the boot votes after the internal audio card has bound (ADSP attached).
 i=0
 while [ $i -lt 90 ] && ! grep -q 'X1E80100-GalaxyBook4Edge' /proc/asound/cards 2>/dev/null; do

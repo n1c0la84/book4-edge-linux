@@ -10,7 +10,19 @@
  *   insmod icc_hold.ko all=1 skip=/cpus/cpu@0     everything but some nodes
  *   insmod icc_hold.ko nodes=/soc@0/ufshc@1d84000 index=1   only path 1
  *   optional: tag=7 (QCOM_ICC_TAG_ALWAYS, default) or tag=3 (ACTIVE_ONLY)
+ *
+ * clks= also keeps the named clocks of each nodes= node enabled, through
+ * suspend, until unload (book4-el2-sleep, 1 December 2026):
+ *   insmod icc_hold.ko nodes=/soc@0/ufshc@1d84000 tag=3 clks=ref_clk
+ * UFS's ref_clk is RPMh clk8 (LN_BB_CLK3), which votes in the sleep set too.
+ * Before f07317a8d57f ("scsi: ufs: ufs-qcom: Enable only lane clocks in lane
+ * clock APIs") ufs-qcom leaked enables on it, so it never went off. With the
+ * fix it goes off in s2idle, and the UFS PHY then sometimes fails to come
+ * back on resume (root disk lost). One enable held here restores the old
+ * state with a bounded count. Cost: XO shutdown (AOSD) is blocked, which
+ * aoss_cxsd_only disables anyway; CXSD is unaffected.
  */
+#include <linux/clk.h>
 #include <linux/err.h>
 #include <linux/interconnect.h>
 #include <linux/module.h>
@@ -43,6 +55,14 @@ MODULE_PARM_DESC(index, "with nodes=: hold only this path index of each node (-1
 static unsigned int tag = 7;
 module_param(tag, uint, 0444);
 MODULE_PARM_DESC(tag, "interconnect tag (7 = always, 3 = active only)");
+
+static char *clks[MAX_ARGS];
+static int clks_n;
+module_param_array(clks, charp, &clks_n, 0444);
+MODULE_PARM_DESC(clks, "with nodes=: clock names of each node to keep enabled (e.g. ref_clk)");
+
+static struct clk *held_clks[MAX_ARGS];
+static int nclks;
 
 static struct platform_device *pdev;
 static struct icc_path *paths[MAX_PATHS];
@@ -98,6 +118,28 @@ out:
 	kfree(full);
 }
 
+static void hold_clks(struct device_node *np)
+{
+	int i;
+
+	for (i = 0; i < clks_n && nclks < MAX_ARGS; i++) {
+		struct clk *c = of_clk_get_by_name(np, clks[i]);
+
+		if (IS_ERR(c)) {
+			pr_warn("icc_hold: %pOF clock %s: get failed (%ld)\n",
+				np, clks[i], PTR_ERR(c));
+			continue;
+		}
+		if (clk_prepare_enable(c)) {
+			pr_warn("icc_hold: %pOF clock %s: enable failed\n", np, clks[i]);
+			clk_put(c);
+			continue;
+		}
+		held_clks[nclks++] = c;
+		pr_info("icc_hold: holding %pOF clock %s\n", np, clks[i]);
+	}
+}
+
 static int __init icc_hold_init(void)
 {
 	struct device_node *np;
@@ -118,14 +160,21 @@ static int __init icc_hold_init(void)
 			continue;
 		}
 		hold_node(np, path_index);
+		hold_clks(np);
 		of_node_put(np);
 	}
 	pr_info("icc_hold: holding %d paths (tag %u)\n", npaths, tag);
+	if (clks_n)
+		pr_info("icc_hold: holding %d clocks\n", nclks);
 	return 0;
 }
 
 static void __exit icc_hold_exit(void)
 {
+	while (nclks) {
+		clk_disable_unprepare(held_clks[--nclks]);
+		clk_put(held_clks[nclks]);
+	}
 	while (npaths)
 		icc_put(paths[--npaths]);
 	platform_device_unregister(pdev);
@@ -134,5 +183,5 @@ static void __exit icc_hold_exit(void)
 
 module_init(icc_hold_init);
 module_exit(icc_hold_exit);
-MODULE_DESCRIPTION("Hold maximum interconnect votes on DT-declared paths (debugging)");
+MODULE_DESCRIPTION("Hold maximum interconnect votes (and optionally clocks) of DT nodes");
 MODULE_LICENSE("GPL");
