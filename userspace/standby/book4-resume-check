@@ -17,6 +17,13 @@
 #      not clear it (the ADSP still holds the old session), only a reboot.
 #      Looping -> stop the service (the light sensor keeps reading) and say
 #      a reboot restores it.
+# pre:  unbind the fingerprint controller (a200000.usb) before every suspend,
+#       post: bind it again first thing. Since linux-book4 7.3.4-5 it died
+#       on 5 of ~12 resumes (1 December 2026): xhci-hcd.1 times out its
+#       commands ("Abort failed to stop command ring: -110", "assume dead"),
+#       which held every resume ~17 s in "resume devices", and the reader came
+#       back only at the 15 s check. Unbind/bind take ~10 ms and the reader
+#       re-enumerates within a second; fprintd is restarted (queued) after.
 # post: a transient timer runs "check" 15 s later, outside the sleep path
 # (user.slice stays frozen until the post hooks return).
 # check:   do it; one line in the journal (journalctl -t book4-resume-check),
@@ -28,6 +35,7 @@ self=$(readlink -f "$0")
 ctl=a200000.usb
 drv=/sys/bus/platform/drivers/dwc3-qcom
 dry=0
+mark=/run/book4-resume-check.usb2   # written by pre when it unbound the controller
 
 log() { if [ $dry = 1 ]; then echo "$*"; else logger -t book4-resume-check "$*"; fi; }
 
@@ -120,7 +128,19 @@ check() {  # $1 = since (resume time)
 }
 
 case "${1:-}" in
+pre)
+    if [ -e "$drv/$ctl" ] && echo "$ctl" > "$drv/unbind" 2>/dev/null; then
+        echo unbound > "$mark"
+    fi
+    ;;
 post)
+    if [ -e "$mark" ]; then
+        rm -f "$mark"
+        echo "$ctl" > "$drv/bind" 2>/dev/null
+        # fprintd lost its device at the unbind; queue a restart, never wait
+        # (user.slice stays frozen until this hook returns).
+        systemctl --no-block try-restart fprintd.service 2>/dev/null || true
+    fi
     t=$(date '+%Y-%m-%d %H:%M:%S')
     systemd-run --quiet --collect --on-active=15 --unit="book4-resume-check-$(date +%s)-$$" \
         "$self" check "$t" >/dev/null 2>&1 || true
