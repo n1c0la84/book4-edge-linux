@@ -80,7 +80,7 @@ package() {
   install -Dm644 "$u/keyboard/99-book4-keyboard.rules"       "$L/udev/rules.d/99-book4-keyboard.rules"
   install -Dm644 "$u/npu/70-book4-fastrpc.rules"             "$L/udev/rules.d/70-book4-fastrpc.rules"
   install -Dm644 "$u/npu/70-book4-fastrpc.yaml"              "$pkgdir/usr/share/qcom/conf.d/70-book4.yaml"
-  for f in book4-no-battmgr book4-no-pwrlmts book4-spss-nvm; do
+  for f in book4-no-battmgr book4-no-pwrlmts book4-no-sleepstate book4-spss-nvm; do
     install -Dm644 "$u/modprobe/$f.conf" "$L/modprobe.d/$f.conf"
   done
   install -Dm644 "$u/modules-load/book4-cpufreq.conf" "$L/modules-load.d/book4-cpufreq.conf"

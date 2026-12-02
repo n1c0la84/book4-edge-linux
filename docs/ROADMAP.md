@@ -53,14 +53,14 @@ Problems from these steps:
 - **Iris**: solved (2 Dec) — active `vpu30_p4_s7.mbn` + 6 kernel commits in `7.3.4-6` + `qcom-va-driver 1.1.1-1` decode `2832×1700` zero-copy in `mpv` and YouTube AV1 in Chromium with zero SMMU/Iris errors.
 - **NPU after idle**: packaged `HTP0` passes on a clean boot, but Qualcomm CDSP firmware still trips `sleep_statsi.c:537` when waking after long idle.
 - **Charger during sleep**: the unplug reset is fixed again on 7.3 and
-  verified; waking for a charger plugged in during sleep is built, not tested.
+  verified; wake on plug-in during sleep **verified (2 Dec)** (`PDO 5` 60 W negotiation, clean return to `s2idle`).
 
 ## 1. Next (owner, short)
 
-1. **Wake on plug-in during sleep**: lid closed on battery, plug the charger in; verify it wakes briefly to negotiate (`samsung-emuec ... wake=1`) and returns to sleep cleanly.
+1. **Short battery nap without `book4_dsp_sleepstate` (after next reboot)**: verify one short battery nap confirms CXSD stays ~99% and `remoteproc1` stays `attached` with `book4_dsp_sleepstate` blacklisted.
 2. **EL1 deep sleep test on `7.3.4-6`**: boot Limine's EL1 entry for a short battery nap (now that `jglathe#102` showed our `0045` arch_timer deadline + CL5 `system-sleep-only` + `prevent_aoss_sleep` achieve ~99% CXSD/DDR at EL1 too).
 3. **Windows UEFI cleanup (next time in Windows)**: boot Windows from the firmware menu (F10 — Arch GRUB 2.16 chainload still hits BCD `0xc00000bb`), run `bcdedit /enum firmware`, and delete the stale "Fedora" object.
-4. **Remote syncs (once Unraid is back on LAN)**: check Actions run `#46873314905` finished green, then run `bash install/arch/book4-private.sh publish` and `git -C ~/Projects/machine-setup push`.
+4. **Online `[book4]` sync**: check Actions run `#46873314905` finished green and sync `book4-edge` (`book4-private` & `machine-setup` synced to Unraid 2 Dec).
 
 Done or obsolete since 17 November: antheas's reworked drivers are in our
 7.3 kernel (the unplug fix ported back onto them); mako is gone; the
