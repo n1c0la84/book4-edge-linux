@@ -9,7 +9,7 @@
 # Services are enabled by the migration script (Arch packages do not enable
 # units by themselves); see book4-edge.install for the list.
 pkgname=book4-edge
-pkgver=r717.0790cfe
+pkgver=r724.2a214b8
 pkgrel=1
 pkgdesc='Galaxy Book4 Edge 14": audio (UCM, PipeWire), sleep, battery, keyboard, fingerprint and boot-time services'
 arch=(any)
