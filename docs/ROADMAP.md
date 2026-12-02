@@ -1,4 +1,4 @@
-# Roadmap (updated 30 November 2026)
+# Roadmap (updated 2 December 2026)
 
 The single list of what to do on this laptop, in order, and where it is
 heading. It replaces `PLAN.md`. Evidence and history are in
@@ -16,12 +16,13 @@ stock system and survives its updates:
 
 | Part of the layer | What | Lives in |
 |---|---|---|
-| `linux-book4` (shrinks to nothing once `linux-omarchy` covers it) | 7.3 kernel with Samsung EC/emuec, 14" DT, sleep/memlat/EL2/dspsignal patches and out-of-tree sleep modules | `packages/linux-book4/` |
+| `linux-book4` (shrinks to nothing once `linux-omarchy` covers it) | 7.3 kernel with Samsung EC/emuec, 14" DT, sleep/memlat/EL2/dspsignal/Iris VA-API patches and out-of-tree sleep modules (`icc_hold clks=ref_clk`) | `packages/linux-book4/` |
 | `book4-edge` | UCM and PipeWire audio (speakers, mic noise suppression, clock fix), udev rules (including NPU `fastrpc-cdsp`/`dma_heap`), FastRPC board YAML, modprobe blacklists, sleep log, resume check, drain logger, battery warnings, crash log, Bluetooth address, fingerprint import, `book4-refresh`, oomd slice | `packages/book4-edge/`, `userspace/` |
 | `book4-edge-boot` | `book4-boot`, EL2 DTB overlay and pacman hooks for Limine EL2 UKIs (`/boot`, `sda7`) and fallback Arch GRUB (`sda4`) | `packages/book4-edge-boot/`, `userspace/boot/arch/` |
 | `book4-edge-el2` (optional) | EL2 boot chain (UEFI Shell, `qebspil`, `slbounce`, Limine and GRUB startup scripts) for KVM and EL2 sleep | `packages/book4-edge-el2/`, `userspace/el2/` |
 | `fastrpc`, `book4-sensors`, `libssc-book4`, `iio-sensor-proxy-book4` | FastRPC userspace with `dspsignal` + Queue Monitor + extended map flags (ADSP sensors + CDSP NPU), ambient light sensor (VEML3328 via SSC) and `book4-autobrightness` | `packages/fastrpc/`, `packages/book4-sensors/`, `userspace/sensors/` |
 | `libfprint-sdcp` | `libfprint` MR !547 (SDCP v2) for the EgisTec `1c7a:05a1` fingerprint reader | `packages/libfprint-sdcp/` |
+| `qcom-va-driver` | Radxa VA-API bridge for Iris hardware video decode/encode + Vulkan VPP (`/usr/lib/dri/qcom_drv_video.so` + `msm_drv_video.so`) | `packages/qcom-va-driver/` |
 | `book4-edge-firmware` (local only, never published) | ADSP/CDSP/GPU firmware, CDSP user-PD runtime shells, `tcblaunch.exe`, sensor config/registry from this laptop's Windows + Wi-Fi `c5-00302` | `packages/book4-edge-firmware/`, `install/arch/firmware-stage.sh` |
 
 A stock install on the 14" today: boots to the installer at EL1 and picks
@@ -32,49 +33,34 @@ loads `qcom_adsp_pwr_lmts` (which crashes this ADSP). Each of those is a
 line in "Kernel and upstream" below; the layer covers them until upstream
 does.
 
-## Status (30 November 2026)
+## Status (2 December 2026)
 
 | Step | State |
 |---|---|
-| 1. Kernel 7.3 daily (`linux-book4`), 7.2 as fallback | **done** (`7.3.4-5`, PD retry + unplug quiesce + CTCU off + audioreach revert + Iris + memlat + UFS clk8 + soundwire-qcom + dspsignal) |
+| 1. Kernel 7.3 daily (`linux-book4`), 7.2 as fallback | **done** (`7.3.4-6`, PD retry + unplug quiesce + CTCU off + audioreach revert + 6 Iris VA-API/error-recovery fixes + memlat + UFS `clk8` / `icc_hold clks=ref_clk` + soundwire-qcom + dspsignal + `a200000.usb` fingerprint unbind across sleep) |
 | 2. Omarchy 4.5, its repositories, `omarchy-update` | **done** (`arch-45` on two-device btrfs `sda5` + `sda6`, 196 GB) |
 | 3. Boot on Arch: Limine + EL2 UKIs default, Arch GRUB fallback | **done** (23 Nov: `sda4` split to 512 MiB ext4 + `sda7` 1.5 GiB `BOOK4ESP` `/boot`; `book4-edge-boot` + `book4-edge-el2` hooks manage Limine and GRUB; no `cutmem` needed on Limine) |
 | 4. Retire and delete Fedora | **done** (23 Nov: `root`, `home`, `arch` subvolumes and Fedora `/boot` files deleted; archive in `~/fedora-archive/`, [fedora-retired.md](fedora-retired.md)) |
-| 5. Book4 layer packaged and published online | **done** (10 packages in `packages/`; 9 public packages in signed online `[book4]`, `book4-edge-firmware` local-only; [packages-online.md](packages-online.md)) |
+| 5. Book4 layer packaged and published online | **done** (11 packages in `packages/`, 12 built with split headers; 10 public packages in signed online `[book4]` including `qcom-va-driver`, `book4-edge-firmware` local-only; [packages-online.md](packages-online.md)) |
 | 6. Ambient light sensor + automatic brightness | **done** (25 Nov: works at EL1 and EL2 via `book4-sensors` + `book4-autobrightness`; [sensors.md](sensors.md)) |
-| 7. Hexagon NPU (`HTP0`) | **done & packaged** (30 Nov: kernel `0041` `dspsignal` + `fastrpc` Queue Monitor / extended map flags + `book4-edge` NPU rules/YAML + `book4-edge-firmware` CDSP shells; `llama.cpp` `HTP0` `138.98 / 47.54 tok/s`, reported to `qualcomm/fastrpc#377`) |
-| 8. Omarchy's own kernel (`linux-omarchy`) with our layer | **in progress** (`7.3.6-6` EL1 speakers + charging work; `pm_test=devices` passes, `pm_test=platform` fails/loses UFS in `late`/`noirq`, reported on `arewearmyet#10`) |
+| 7. Hexagon NPU (`HTP0`) | **done & packaged** (30 Nov: kernel `0041` `dspsignal` + `fastrpc` Queue Monitor / extended map flags + `book4-edge` NPU rules/YAML + `book4-edge-firmware` CDSP shells; 2 Dec: verified on system-packaged stack on clean boot of `7.3.4-6`, `136.91 / 46.62 tok/s`, `remoteproc1` attached; CDSP firmware `sleep_statsi.c:537` idle-wakeup crash still open) |
+| 8. Iris hardware video (`qcom-va-driver`) | **done & packaged** (2 Dec: 6 `qcom-iris` commits in `7.3.4-6` + `qcom-va-driver` `1.1.1-1`; `mpv` zero-copy `2832×1700` + Chromium YouTube AV1/H.264/HEVC/VP9 + Vulkan VPP) |
+| 9. Display awake power (`book4-refresh`) | **done** (30 Nov: 60 Hz extended-vblank on battery saves `1.27 W`, 120 Hz on AC; PSR1 Stage 1 link-standby tested & parked 2 Dec) |
+| 10. Omarchy's own kernel (`linux-omarchy`) with our layer | **in progress** (`7.3.6-6` EL1 speakers + charging work; `pm_test=devices` passes, `pm_test=platform` fails/loses UFS in `late`/`noirq`, reported on `arewearmyet#10`) |
 
 Problems from these steps:
 
-- **Iris**: works after a fresh boot (1080p H.264/HEVC clean); one odd-size
-  stream (2832x1700) faults it until reboot. mpv decodes in software
-  (`hwdec=auto-safe`), which loses nothing for H.264 and little for HEVC.
-  Left like that.
+- **Iris**: solved (2 Dec) — active `vpu30_p4_s7.mbn` + 6 kernel commits in `7.3.4-6` + `qcom-va-driver 1.1.1-1` decode `2832×1700` zero-copy in `mpv` and YouTube AV1 in Chromium with zero SMMU/Iris errors.
+- **NPU after idle**: packaged `HTP0` passes on a clean boot, but Qualcomm CDSP firmware still trips `sleep_statsi.c:537` when waking after long idle.
 - **Charger during sleep**: the unplug reset is fixed again on 7.3 and
   verified; waking for a charger plugged in during sleep is built, not tested.
 
 ## 1. Next (owner, short)
 
-1. **Windows** (19 Nov: chkdsk done, fingerprints enrolled and imported).
-   Still: start Windows from the firmware menu (F10), not from Arch GRUB
-   (2.16's chainload fails: BCD 0xc00000bb), until the GRUB entry is fixed;
-   next time in Windows, `bcdedit /enum firmware` and `bcdedit /delete` the
-   "Fedora" object, or Windows puts that (hanging) entry first again.
-   Done steps: boot it once (it runs chkdsk after the resize), then enroll
-   fingers in Settings > Accounts > Sign-in options > Fingerprint (needs a
-   PIN). Beforehand on Arch: `bash install/arch/fingerprint-import.sh`
-   (the import service; not yet on the arch-45 copy). Back on Arch it imports
-   at boot; check with `fprintd-list $USER`, then try login, lock screen and
-   sudo. Enroll fingers only in Windows from now on.
-2. **First Linux boot with root on two partitions** (sda5 + sda6): comes
-   with the Windows round trip.
-3. **7.3 at EL1**: done 23 November through Limine's EL1 entry (boots, DSPs, sound, GPU, charging; sleep at EL1 still to try).
-4. **Wake on plug-in**: lid closed on battery, plug the charger in; it should
-   wake briefly to negotiate, then sleep again (`samsung-emuec ... wake=1`).
-5. **Fedora deletion**, when the new boot has run a few days: the `root`
-   and `home` subvolumes (~23 GB back after the archive's share), its files
-   on sda4. `\EFI\fedora\` stays on the ESP.
+1. **Wake on plug-in during sleep**: lid closed on battery, plug the charger in; verify it wakes briefly to negotiate (`samsung-emuec ... wake=1`) and returns to sleep cleanly.
+2. **EL1 deep sleep test on `7.3.4-6`**: boot Limine's EL1 entry for a short battery nap (now that `jglathe#102` showed our `0045` arch_timer deadline + CL5 `system-sleep-only` + `prevent_aoss_sleep` achieve ~99% CXSD/DDR at EL1 too).
+3. **Windows UEFI cleanup (next time in Windows)**: boot Windows from the firmware menu (F10 — Arch GRUB 2.16 chainload still hits BCD `0xc00000bb`), run `bcdedit /enum firmware`, and delete the stale "Fedora" object.
+4. **Remote syncs (once Unraid is back on LAN)**: check Actions run `#46873314905` finished green, then run `bash install/arch/book4-private.sh publish` and `git -C ~/Projects/machine-setup push`.
 
 Done or obsolete since 17 November: antheas's reworked drivers are in our
 7.3 kernel (the unplug fix ported back onto them); mako is gone; the
@@ -135,34 +121,31 @@ its own space, rather than converting this system. It makes sense; plan for:
 
 ## Pending features
 
-Section 6 below: ambient light sensor, external monitor over USB-C, headset
-microphone, NPU, speaker VI feedback, hibernation, USB-C controller after
-sleep.
+Section 6 below: NPU CDSP idle-wakeup crash (`sleep_statsi.c:537`), external monitor over USB-C, headset microphone, speaker VI feedback, display full PSR1/VRR, hibernation, USB-C controller after sleep.
 
 ## 2. The ~0.6 W of board power in sleep (one night each, on battery)
 
-Windows 0.11 W, Linux 0.70 W, SoC collapsed in both; a Zenbook A14 with the
-same patches reaches 0.15 W, so it is this board's devices. The sleep log
-tags each night.
+Windows 0.11 W, Linux 0.70–0.77 W, SoC collapsed in both; both Zenbook A14
+(0.15 W) and Slim 5x (`0.24 W`, `jglathe#102`) reach sub-0.25 W with AOSD off,
+so the gap is this board's devices. Our 2 Dec audit confirmed `VREG_EDP_3P3`
+already powers off in `s2idle` (`DPCD 0x300 = 00 00 00`, `ATNA40CU07` brightness
+keeps working). The sleep log tags each night.
 
-1. GPIO 49 (`HPDC`): `bash tools/power/hpdc-test.sh`, a night, then `undo`.
-   Superseded (25 Nov) by `tools/power/ec-standby-test.sh`: MODS + HPDC
-   together, as Windows does (RESP never reaches the EC). HPDC alone only
-   if the combined night saves something.
-   The one step of Windows' standby sequence never tried.
+1. ~~GPIO 49 (`HPDC`) / MODS + HPDC~~: **ruled out (2 Dec)** — overnight run
+   (`11 h 25 min`, `99.5%` CXSD/DDR, `1.15 s` resume, zero UFS loss) drew
+   `0.77 W` (same as `[el2-sleep]` baseline). Test UKI/hook removed.
 2. Airplane mode before closing the lid.
 3. Touchscreen rail: boot `el2-nomisc`.
-4. Then from the regulator tree (TODO.md, board power item): USB-C PHYs
-   ("HS-PHY not in L2" at every suspend), the Wi-Fi port ("Timeout waiting
-   for L2 entry"), the PTN3222 repeater, `VREG_WCN_3P3`, `vreg_l12b_1p2`,
-   camera supplies (checked 19 Nov: the OV02C10 sits runtime-suspended
-   with CCI, so the sensor is in reset; but its 2.8 V rail `vreg_l7b_2p8`,
-   used by the camera alone for avdd and dvdd, is `regulator-always-on`
-   with `regulator-initial-mode = <3>` (HPM), so it stays on in high-power
-   mode through sleep; its 1.8 V `vreg_l10b_1p8` is shared IO. Expected
-   milliwatts, not the 0.5 W; test: an overlay without always-on / in LPM,
-   camera checked, one night), mic bias. linux-omarchy carries dwc3-qcom and qmp-combo
-   suspend fixes (its 2350-2357, 2374-2376) worth comparing.
+4. Then from the regulator tree (TODO.md, board power item; 2 Dec
+   `regulator_summary` audit): USB-C PHYs ("HS-PHY not in L2" at every
+   suspend), the Wi-Fi port ("Timeout waiting for L2 entry"), the PTN3222
+   repeater, `VREG_WCN_3P3` (`always-on`, 0 DT consumers; `wcn7850-pmu` uses
+   `regulator-dummy`), `vreg_l12b_1p2`, camera supplies (`vreg_l7b_2p8`
+   `always-on` HPM pins parent `vreg_bob2` active even when idle with 0 users,
+   alongside `vreg_l10b_1p8` + 4 permanent `output-high` camera GPIO hogs
+   96/99/221/225), UFS (`vreg_l17b_2p5` / `vreg_l2i_1p2`) and fingerprint
+   (`5-004f`) sleep state, mic bias. `linux-omarchy` carries `dwc3-qcom` and
+   `qmp-combo` suspend fixes (its 2350-2357, 2374-2376) worth comparing.
 
 ## 3. Omarchy 4.5 and Omarchy's repositories (step 1 towards stock)
 
@@ -323,16 +306,32 @@ used for the 4.5 upgrade covers that need for now.
 - ~~**Ambient light sensor**~~: **done (25 Nov)** — works at EL1 and EL2 via
   `book4-sensors` + `book4-autobrightness` ([sensors.md](sensors.md));
   automatic keyboard backlight remains optional.
+- ~~**Iris hardware video decode/encode**~~: **done & packaged (2 Dec)** — 6
+  kernel commits in `7.3.4-6` + `qcom-va-driver 1.1.1-1` (`mpv` zero-copy +
+  Chromium YouTube AV1/H.264/HEVC/VP9, Vulkan VPP).
+- **Display dynamic refresh / PSR**: Step 1 done (30 Nov, `book4-refresh` 60 Hz
+  on battery, `-1.27 W`); PSR1 Stage 1 link-standby tested & parked (2 Dec,
+  flickers at 120 Hz); full PSR1 / VRR / PSR2 open.
 - **External monitor over USB-C** (AUX timeouts; Rafael has the same
   failure on the 16"; linux-omarchy has many DP/PHY fixes).
 - **Headset microphone** on the jack.
-- ~~**NPU**~~: **done (30 Nov)** — `dspsignal` (`0041`) + Queue Monitor & extended
-  map flags (`fastrpc`), udev/YAML (`book4-edge`), and `c1-00078` CDSP shells
-  (`book4-edge-firmware`); `llama.cpp` `HTP0` runs cleanly (`qualcomm/fastrpc#377`).
-- **Speaker VI feedback** (right pair works on the test branch).
-- **Hibernation** (resume resets; low priority).
-- **USB-C controller / SoundWire clash after sleep** ([TODO.md](TODO.md),
-  `docs/upstream-drafts/`).
+- **NPU (`HTP0`)**: **done & packaged (30 Nov)** — `dspsignal` (`0041`) +
+  Queue Monitor & extended map flags (`fastrpc`), udev/YAML (`book4-edge`),
+  `c1-00078` CDSP shells (`book4-edge-firmware`), and system-packaged
+  clean-boot pass verified on `7.3.4-6` (`2 Dec`, `136.91 / 46.62 tok/s`,
+  `qualcomm/fastrpc#377`). **Remaining bug:** Qualcomm CDSP firmware
+  `sleep_statsi.c:537` crash on wake after long idle.
+- **Speaker VI feedback**: right pair worked on `book4/7.2-sleep-spk`; waiting
+  on Ravi's `00/23` series (likely Linux 7.4–7.5) before upstreaming our
+  `wsa883x` half on top of it, or port the ~8 commits onto `book4/7.3`.
+- **Hibernation**: `Stewings` proved hibernation works on `7.3` at EL1
+  (`jglathe#102`: Omarchy `2280–2298` + `a6xx` zap-shader reload fix); low
+  priority / untested on Book4 EL2.
+- **USB-C controller / SoundWire clash after sleep**: fingerprint xHCI
+  (`a200000.usb`) 17 s resume hang fixed via unbind/rebind in
+  `book4-resume-check` (1 Dec, `1.14 s` resume); `soundwire-qcom` v2.0.0+
+  soft-reset in `7.3.4-5+`; USB-C controller after sleep still open
+  ([TODO.md](TODO.md), `docs/upstream-drafts/`).
 
 ## 7. Waiting on others
 
@@ -433,7 +432,7 @@ use (charger unplugged during sleep, USB-C hub/monitor, camera, a VM), then
 | memlat on Hamoa (0036), 4 GHz boost (0037), CPU capacities (0038), 95 C passive trip (0039) | birkskyum, Anatase | posted 17 Nov: birkskyum (discussioncomment-19681553), Anatase (kernel-anatase#1) |
 | Iris video decoding at EL2 without TZ (0040) | jglathe#102 / x1e-sleep (EL2 users only) | not drafted |
 | SPSS hourly visits; AOSD failure modes; only the `val:` QMP form works | x1e-sleep, jglathe#102 | draft `docs/drafts/2026-11-16-jglathe-102-note.txt` |
-| s2idle at EL1 needs CNTV armed unmasked | linux-arm-msm | draft `docs/drafts/2026-11-14-linux-arm-msm-el1-s2idle-cntv.txt` |
+| s2idle at EL1 needs CNTV armed unmasked | linux-arm-msm | picked up in jglathe `7.3.3-jg-5` (with Purwa compatible, credited); draft `docs/drafts/2026-11-14-linux-arm-msm-el1-s2idle-cntv.txt` still unsent |
 | keyboard tagged as tablet pad (`0CF2:9050`) | systemd hwdb | not drafted |
 | WCN7850 firmware c7-00108 regression on this card | ath12k / linux-firmware | not drafted (docs/firmware.md) |
 | EC battery reading collapsing from ~8 % to 0 under load | antheas | not drafted |
