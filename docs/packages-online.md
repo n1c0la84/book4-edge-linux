@@ -14,6 +14,7 @@ pacman repository in this repository's release
 | `libssc-book4`, `iio-sensor-proxy-book4` | the ambient light sensor's reader, with Rafael Meneses' patches (replace Arch's `libssc`, `iio-sensor-proxy`) |
 | `book4-sensors` | the ambient light sensor's setup and `book4-autobrightness` (`docs/sensors.md`); needs the locally built `book4-edge-firmware` |
 | `libfprint-sdcp` | `libfprint` with SDCP v2 (MR !547) for the EgisTec `1c7a:05a1` fingerprint reader (replaces Arch's `libfprint`) |
+| `qcom-va-driver` | VA-API backend for Qualcomm Iris stateful V4L2 M2M decoding and H.264/HEVC encoding (GPU copy + Vulkan VPP) |
 
 **`book4-edge-firmware` is not there and never will be**: it holds files
 from Windows (ADSP/CDSP/GPU firmware, tcblaunch.exe). Only its recipe is
