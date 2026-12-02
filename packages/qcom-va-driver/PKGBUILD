@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT
+# qcom-va-driver: VA-API backend for Qualcomm Iris stateful V4L2 M2M decoding
+# and H.264/HEVC encoding (with GPU surface copy and Vulkan VPP; CDSP VPP is
+# disabled so building stays self-contained without GHC/Hexagon downloads).
+#
+#   cd packages/qcom-va-driver && makepkg -f
+pkgname=qcom-va-driver
+_commit=ee8622c18e59288f0c042e492f3de7ab1f0a27ef
+pkgver=1.1.1
+pkgrel=1
+pkgdesc='VA-API backend for Qualcomm Iris stateful V4L2 M2M decoding and H.264/HEVC encoding'
+arch=(aarch64)
+url='https://github.com/radxa-pkg/qcom-va-driver'
+license=(MIT)
+provides=("libva-v4l2=$pkgver")
+conflicts=(libva-v4l2)
+replaces=(libva-v4l2)
+depends=(glibc gcc-libs libva libdrm mesa libglvnd vulkan-icd-loader vulkan-freedreno)
+makedepends=(git meson ninja pkgconf vulkan-headers glslang)
+source=("qcom-va-driver::git+https://github.com/radxa-pkg/qcom-va-driver.git#commit=$_commit")
+sha256sums=('SKIP')
+
+build() {
+  rm -rf "$srcdir/build"
+  arch-meson "$srcdir/qcom-va-driver" "$srcdir/build" \
+    -Dgpu_copy=enabled -Dcdsp_vpp=disabled -Dvulkan_vpp=enabled
+  meson compile -C "$srcdir/build"
+}
+
+package() {
+  DESTDIR="$pkgdir" meson install -C "$srcdir/build" --no-rebuild
+}
