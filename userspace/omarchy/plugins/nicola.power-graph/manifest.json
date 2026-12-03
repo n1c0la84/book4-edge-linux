@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "nicola.power-graph",
+  "name": "Power Graph",
+  "version": "0.1.0",
+  "author": "nicola",
+  "license": "MIT",
+  "description": "Live wattage readout and interactive Book4 power consumption graph from book4-drain history.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Power Graph",
+    "description": "Live wattage and Book4 power consumption history graph",
+    "category": "System",
+    "aliases": [
+      "watts",
+      "power",
+      "drain",
+      "battery"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

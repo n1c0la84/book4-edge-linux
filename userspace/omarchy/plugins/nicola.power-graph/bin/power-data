@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Read live Book4 battery telemetry and book4-drain / book4-sleep history as JSON."""
+
+import csv
+import datetime as dt
+import glob
+import json
+import os
+import sys
+import time
+from collections import defaultdict
+
+BAT_DIR = "/sys/class/power_supply/samsung-galaxybook-battery"
+DRAIN_DIR = os.path.expanduser("~/.local/state/book4-drain")
+SLEEP_CSV = "/var/log/book4-sleep.csv"
+
+RANGES = {
+    "1h": (3600, 60, "%H:%M"),
+    "6h": (21600, 180, "%H:%M"),
+    "24h": (86400, 600, "%H:%M"),
+    "7d": (604800, 3600, "%d/%m %H:%M"),
+}
+
+Y_STEPS = [10, 12, 15, 20, 25, 30, 40, 50, 65, 80, 100]
+
+
+def read_text(path, default=""):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def read_int(path, default=None):
+    val = read_text(path)
+    if not val:
+        return default
+    try:
+        return int(val)
+    except ValueError:
+        return default
+
+
+def read_float(val, default=None):
+    if val is None or val == "":
+        return default
+    try:
+        return float(val)
+    except ValueError:
+        return default
+
+
+def read_live():
+    status = read_text(f"{BAT_DIR}/status", "Unknown") or "Unknown"
+    cur_ua = read_int(f"{BAT_DIR}/current_now")
+    vol_uv = read_int(f"{BAT_DIR}/voltage_now")
+    cap = read_int(f"{BAT_DIR}/capacity")
+
+    bright = None
+    bl_dirs = sorted(glob.glob("/sys/class/backlight/*"))
+    if bl_dirs:
+        b_cur = read_int(f"{bl_dirs[0]}/brightness")
+        b_max = read_int(f"{bl_dirs[0]}/max_brightness")
+        if b_cur is not None and b_max and b_max > 0:
+            bright = round(100.0 * b_cur / b_max)
+
+    watts = None
+    signed_watts = None
+    voltage_v = round(vol_uv / 1e6, 2) if vol_uv is not None else None
+    current_a = round(abs(cur_ua) / 1e6, 2) if cur_ua is not None else None
+    if cur_ua is not None and vol_uv is not None:
+        watts = round(abs(cur_ua) * vol_uv / 1e12, 2)
+        if status == "Charging":
+            signed_watts = watts
+        elif status == "Discharging":
+            signed_watts = -watts
+        else:
+            signed_watts = 0.0
+
+    return {
+        "status": status,
+        "watts": watts,
+        "signed_watts": signed_watts,
+        "voltage_v": voltage_v,
+        "current_a": current_a,
+        "capacity": cap,
+        "brightness_pct": bright,
+    }
+
+
+def nice_ymax(peak):
+    target = max(8.0, peak * 1.12)
+    for step in Y_STEPS:
+        if step >= target:
+            return step
+    return int(((target + 19) // 20) * 20)
+
+
+def read_drain_rows(cutoff_ts):
+    files = sorted(glob.glob(f"{DRAIN_DIR}/drain-*.csv"))[-2:]
+    rows = []
+    for path in files:
+        try:
+            with open(path, encoding="utf-8", newline="") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    t_str = row.get("time", "")
+                    if not t_str:
+                        continue
+                    try:
+                        ts = dt.datetime.fromisoformat(t_str).timestamp()
+                    except ValueError:
+                        continue
+                    if ts < cutoff_ts:
+                        continue
+                    w_avg = read_float(row.get("w_avg"))
+                    if w_avg is None:
+                        continue
+                    w_min = read_float(row.get("w_min"), w_avg)
+                    w_max = read_float(row.get("w_max"), w_avg)
+                    rows.append({
+                        "ts": ts,
+                        "status": row.get("status") or "Unknown",
+                        "w_avg": w_avg,
+                        "w_min": w_min,
+                        "w_max": w_max,
+                        "cap": read_float(row.get("capacity")),
+                        "bright": read_float(row.get("brightness_pct")),
+                        "cpu": read_float(row.get("cpu_pct")),
+                        "gpu": read_float(row.get("gpu_pct")),
+                        "top": row.get("top") or "",
+                    })
+        except OSError:
+            continue
+    rows.sort(key=lambda r: r["ts"])
+    return rows
+
+
+def format_bucket_top(bucket_rows):
+    totals = defaultdict(float)
+    n = len(bucket_rows)
+    if n == 0:
+        return ""
+    for row in bucket_rows:
+        top_str = row.get("top", "")
+        if not top_str:
+            continue
+        for item in top_str.split("|"):
+            if ":" not in item:
+                continue
+            name, pct_str = item.rsplit(":", 1)
+            pct = read_float(pct_str)
+            if name and pct is not None and pct > 0:
+                totals[name] += pct
+    ranked = sorted(totals.items(), key=lambda kv: -kv[1])[:3]
+    parts = []
+    for name, total in ranked:
+        avg_pct = round(total / n)
+        if avg_pct > 0:
+            parts.append(f"{name}:{avg_pct}%")
+    return ", ".join(parts)
+
+
+def aggregate_points(rows, live, now_ts, bucket_sec, time_fmt):
+    merged = list(rows)
+    if live.get("watts") is not None:
+        if not merged or (now_ts - merged[-1]["ts"]) > 30:
+            merged.append({
+                "ts": now_ts,
+                "status": live["status"],
+                "w_avg": live["watts"],
+                "w_min": live["watts"],
+                "w_max": live["watts"],
+                "cap": float(live["capacity"]) if live["capacity"] is not None else None,
+                "bright": float(live["brightness_pct"]) if live["brightness_pct"] is not None else None,
+                "cpu": None,
+                "gpu": None,
+                "top": "",
+            })
+
+    buckets = defaultdict(list)
+    for r in merged:
+        buckets[int(r["ts"] // bucket_sec)].append(r)
+
+    points = []
+    prev_ts = None
+    gap_thresh = max(300, bucket_sec * 3)
+    for b_idx in sorted(buckets):
+        b_rows = buckets[b_idx]
+        ts = int(b_rows[-1]["ts"])
+        w_avgs = [r["w_avg"] for r in b_rows]
+        w_mins = [r["w_min"] for r in b_rows]
+        w_maxs = [r["w_max"] for r in b_rows]
+        cpus = [r["cpu"] for r in b_rows if r["cpu"] is not None]
+        gpus = [r["gpu"] for r in b_rows if r["gpu"] is not None]
+        caps = [r["cap"] for r in b_rows if r["cap"] is not None]
+        brights = [r["bright"] for r in b_rows if r["bright"] is not None]
+        status = b_rows[-1]["status"]
+
+        points.append({
+            "ts": ts,
+            "label": dt.datetime.fromtimestamp(ts).strftime(time_fmt),
+            "status": status,
+            "charging": status == "Charging",
+            "w_avg": round(sum(w_avgs) / len(w_avgs), 2),
+            "w_min": round(min(w_mins), 2),
+            "w_max": round(max(w_maxs), 2),
+            "cap": round(caps[-1]) if caps else None,
+            "bright": round(brights[-1]) if brights else None,
+            "cpu": round(sum(cpus) / len(cpus)) if cpus else None,
+            "gpu": round(sum(gpus) / len(gpus)) if gpus else None,
+            "top": format_bucket_top(b_rows),
+            "gap": prev_ts is not None and (ts - prev_ts) > gap_thresh,
+        })
+        prev_ts = ts
+    return points
+
+
+def read_last_sleep():
+    last = None
+    try:
+        with open(SLEEP_CSV, encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f):
+                w = read_float(row.get("watts"))
+                mins = read_int_str(row.get("minutes"))
+                if w is None or not mins or mins <= 0:
+                    continue
+                cxsd_ticks = read_float(row.get("cxsd_ticks"))
+                cxsd_pct = None
+                if cxsd_ticks is not None:
+                    cxsd_pct = round(min(100.0, max(0.0, cxsd_ticks / (mins * 60.0 * 19_200_000.0) * 100.0)), 1)
+                start_raw = row.get("start") or ""
+                try:
+                    t_fmt = dt.datetime.fromisoformat(start_raw).strftime("%d/%m %H:%M")
+                except ValueError:
+                    t_fmt = start_raw
+                last = {
+                    "time": t_fmt,
+                    "mins": mins,
+                    "watts": round(w, 2),
+                    "cxsd_pct": cxsd_pct,
+                    "tag": row.get("boot") or "",
+                }
+    except OSError:
+        return None
+    return last
+
+
+def read_int_str(val):
+    if val is None or val == "":
+        return None
+    try:
+        return int(float(val))
+    except ValueError:
+        return None
+
+
+def main():
+    arg = sys.argv[1] if len(sys.argv) > 1 else "6h"
+    live = read_live()
+    if arg == "--live":
+        print(json.dumps({"live": live}, separators=(",", ":")))
+        return
+
+    if arg not in RANGES:
+        arg = "6h"
+    window_sec, bucket_sec, time_fmt = RANGES[arg]
+    now_ts = time.time()
+    rows = read_drain_rows(now_ts - window_sec)
+    points = aggregate_points(rows, live, now_ts, bucket_sec, time_fmt)
+
+    disc_vals = [r["w_avg"] for r in rows if r["status"] == "Discharging"]
+    all_vals = [r["w_avg"] for r in rows] if rows else [p["w_avg"] for p in points]
+    peak_vals = [p["w_max"] for p in points]
+
+    summary = {
+        "avg_w": round(sum(disc_vals) / len(disc_vals), 2) if disc_vals else (round(sum(all_vals) / len(all_vals), 2) if all_vals else None),
+        "all_avg_w": round(sum(all_vals) / len(all_vals), 2) if all_vals else None,
+        "min_w": round(min(disc_vals), 2) if disc_vals else (round(min(all_vals), 2) if all_vals else None),
+        "max_w": round(max(peak_vals), 2) if peak_vals else None,
+        "samples": len(rows),
+        "y_max": nice_ymax(max(peak_vals) if peak_vals else 10.0),
+    }
+
+    payload = {
+        "range": arg,
+        "live": live,
+        "summary": summary,
+        "last_sleep": read_last_sleep(),
+        "points": points,
+    }
+    print(json.dumps(payload, separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    main()
