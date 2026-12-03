@@ -81,7 +81,7 @@ modprobe el1tmr
 # memlat (sleep-backport 0029-0036): DDR/LLCC follow the CPUs' memory needs.
 # The SCMI vendor protocol does not autoload; optional, never fatal.
 modprobe -q qcom_generic_ext 2>/dev/null && modprobe -q scmi_qcom_memlat_devfreq 2>/dev/null || true
-modprobe icc_hold nodes=/soc@0/ufshc@1d84000 tag=3 clks=ref_clk
+modprobe icc_hold nodes=/soc@0/ufshc@1d84000 tag=3 clks=core_clk,bus_aggr_clk,iface_clk,core_clk_unipro,ref_clk
 # Without a verified hold, releasing the boot votes breaks UFS on resume.
 dmesg | grep -q 'icc_hold: holding [1-9][0-9]* paths (tag 3)' ||
     { echo "icc_hold holds no UFS path; boot votes NOT released" >&2; exit 1; }
