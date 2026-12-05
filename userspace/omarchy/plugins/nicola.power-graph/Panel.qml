@@ -179,7 +179,6 @@ Panel {
     bar: root.bar
     text: "\uf0e7"
     labelText: !vertical ? root.barWattsLabel : ""
-    slotSize: Style.bar.iconSlot * (!vertical ? 2.5 : 1)
     tooltipText: ""
     onPressed: function(b) {
       if (b === Qt.RightButton) root.refreshAll()
