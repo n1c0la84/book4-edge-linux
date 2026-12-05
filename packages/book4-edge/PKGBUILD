@@ -85,13 +85,11 @@ package() {
   done
   install -Dm644 "$u/modules-load/book4-cpufreq.conf" "$L/modules-load.d/book4-cpufreq.conf"
 
-  # Audio: UCM (the conf.d symlink matches this SKU's card long name; other
-  # regional 14" SKUs need a matching symlink or an upstream regex in
-  # alsa-ucm-conf's Qualcomm/x1e80100/x1e80100.conf) and PipeWire/WirePlumber
-  # drop-ins, system-wide (a same-named copy in ~/.config still takes precedence).
+  # Audio: UCM (Omarchy's alsa-ucm-conf >= 1.2.16.1.r45 now ships
+  # Samsung-GalaxyBook4Edge*.conf upstream; keep the conf.d symlink for this
+  # SKU's card long name as a fallback) and PipeWire/WirePlumber drop-ins,
+  # system-wide (a same-named copy in ~/.config still takes precedence).
   local ucm=$pkgdir/usr/share/alsa/ucm2
-  install -Dm644 "$u/audio/ucm2/Samsung-GalaxyBook4Edge.conf"      "$ucm/Qualcomm/x1e80100/Samsung-GalaxyBook4Edge.conf"
-  install -Dm644 "$u/audio/ucm2/Samsung-GalaxyBook4Edge-HiFi.conf" "$ucm/Qualcomm/x1e80100/Samsung-GalaxyBook4Edge-HiFi.conf"
   install -d "$ucm/conf.d/x1e80100"
   ln -s ../../Qualcomm/x1e80100/Samsung-GalaxyBook4Edge.conf \
         "$ucm/conf.d/x1e80100/SAMSUNGELECTRONICSCO.LTD.-GalaxyBook4Edge-2.1-NP940XMA_KB1IT.conf"
