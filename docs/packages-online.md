@@ -10,7 +10,7 @@ pacman repository in this repository's release
 | `book4-edge` | `userspace/`: audio, sleep, battery, keyboard, fingerprint import, ... |
 | `book4-edge-boot` | `book4-boot` and its pacman hooks: kernels, initramfs, EL2 DTBs, Limine EL2 UKIs (`/boot`, `sda7`) and fallback Arch GRUB (`sda4`) |
 | `book4-edge-el2` | the EL2 chain (UEFI Shell, qebspil, slbounce) and `book4-el2` (Limine and Arch GRUB chains) |
-| `fastrpc` | Qualcomm's FastRPC userspace (`adsprpcd`, ...) at a pinned commit, without upstream's auto-start rules |
+| `fastrpc-book4` | Qualcomm's FastRPC userspace (`adsprpcd`, ...) at a pinned commit, without upstream's auto-start rules (replaces Arch/`[omarchy]`'s `fastrpc`) |
 | `libssc-book4`, `iio-sensor-proxy-book4` | the ambient light sensor's reader, with Rafael Meneses' patches (replace Arch's `libssc`, `iio-sensor-proxy`) |
 | `book4-sensors` | the ambient light sensor's setup and `book4-autobrightness` (`docs/sensors.md`); needs the locally built `book4-edge-firmware` |
 | `libfprint-sdcp` | `libfprint` with SDCP v2 (MR !547) for the EgisTec `1c7a:05a1` fingerprint reader (replaces Arch's `libfprint`) |

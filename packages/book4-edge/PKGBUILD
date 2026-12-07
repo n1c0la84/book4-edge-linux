@@ -20,7 +20,7 @@ depends=(bash systemd pipewire pipewire-audio wireplumber rtkit swh-plugins
 optdepends=('keyd: Copilot key as Super'
             'fprintd: fingerprint reader daemon (book4-fingerprint-import, book4-resume-check)'
             'libfprint-sdcp: the fingerprint reader (book4-fingerprint-import)'
-            'fastrpc: Hexagon NPU (libcdsprpc) and ADSP sensor daemon'
+            'fastrpc-book4: Hexagon NPU (libcdsprpc) and ADSP sensor daemon'
             'linux-book4: the kernel whose extra modules book4-el2-sleep loads')
 backup=(etc/keyd/book4.conf
         etc/UPower/UPower.conf.d/70-book4.conf

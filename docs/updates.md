@@ -46,7 +46,7 @@ pacman hooks keep `/boot` (Limine EL2 UKIs on `sda7`, fallback Arch GRUB on
 
 ### From the online `[book4]` repository
 Normal `omarchy-update` / `pacman -Syu` pulls new signed builds of
-`linux-book4`, `book4-edge`, `book4-edge-boot`, `book4-edge-el2`, `fastrpc`,
+`linux-book4`, `book4-edge`, `book4-edge-boot`, `book4-edge-el2`, `fastrpc-book4`,
 `libssc-book4`, `iio-sensor-proxy-book4`, `book4-sensors`, and `libfprint-sdcp`
 from GitHub Releases once published via `.github/workflows/packages.yml`.
 

@@ -20,7 +20,7 @@ stock system and survives its updates:
 | `book4-edge` | UCM and PipeWire audio (speakers, mic noise suppression, clock fix), udev rules (including NPU `fastrpc-cdsp`/`dma_heap`), FastRPC board YAML, modprobe blacklists, sleep log, resume check, drain logger, battery warnings, crash log, Bluetooth address, fingerprint import, `book4-refresh`, oomd slice | `packages/book4-edge/`, `userspace/` |
 | `book4-edge-boot` | `book4-boot`, EL2 DTB overlay and pacman hooks for Limine EL2 UKIs (`/boot`, `sda7`) and fallback Arch GRUB (`sda4`) | `packages/book4-edge-boot/`, `userspace/boot/arch/` |
 | `book4-edge-el2` (optional) | EL2 boot chain (UEFI Shell, `qebspil`, `slbounce`, Limine and GRUB startup scripts) for KVM and EL2 sleep | `packages/book4-edge-el2/`, `userspace/el2/` |
-| `fastrpc`, `book4-sensors`, `libssc-book4`, `iio-sensor-proxy-book4` | FastRPC userspace with `dspsignal` + Queue Monitor + extended map flags (ADSP sensors + CDSP NPU), ambient light sensor (VEML3328 via SSC) and `book4-autobrightness` | `packages/fastrpc/`, `packages/book4-sensors/`, `userspace/sensors/` |
+| `fastrpc-book4`, `book4-sensors`, `libssc-book4`, `iio-sensor-proxy-book4` | FastRPC userspace with `dspsignal` + Queue Monitor + extended map flags (ADSP sensors + CDSP NPU), ambient light sensor (VEML3328 via SSC) and `book4-autobrightness` | `packages/fastrpc-book4/`, `packages/book4-sensors/`, `userspace/sensors/` |
 | `libfprint-sdcp` | `libfprint` MR !547 (SDCP v2) for the EgisTec `1c7a:05a1` fingerprint reader | `packages/libfprint-sdcp/` |
 | `qcom-va-driver` | Radxa VA-API bridge for Iris hardware video decode/encode + Vulkan VPP (`/usr/lib/dri/qcom_drv_video.so` + `msm_drv_video.so`) | `packages/qcom-va-driver/` |
 | `book4-edge-firmware` (local only, never published) | ADSP/CDSP/GPU firmware, CDSP user-PD runtime shells, `tcblaunch.exe`, sensor config/registry from this laptop's Windows + Wi-Fi `c5-00302` | `packages/book4-edge-firmware/`, `install/arch/firmware-stage.sh` |
@@ -43,7 +43,7 @@ does.
 | 4. Retire and delete Fedora | **done** (23 Nov: `root`, `home`, `arch` subvolumes and Fedora `/boot` files deleted; archive in `~/fedora-archive/`, [fedora-retired.md](fedora-retired.md)) |
 | 5. Book4 layer packaged and published online | **done** (11 packages in `packages/`, 12 built with split headers; 10 public packages in signed online `[book4]` including `qcom-va-driver`, `book4-edge-firmware` local-only; [packages-online.md](packages-online.md)) |
 | 6. Ambient light sensor + automatic brightness | **done** (25 Nov: works at EL1 and EL2 via `book4-sensors` + `book4-autobrightness`; [sensors.md](sensors.md)) |
-| 7. Hexagon NPU (`HTP0`) | **done & packaged** (30 Nov: kernel `0041` `dspsignal` + `fastrpc` Queue Monitor / extended map flags + `book4-edge` NPU rules/YAML + `book4-edge-firmware` CDSP shells; 2 Dec: verified on system-packaged stack on clean boot of `7.3.4-6`, `136.91 / 46.62 tok/s`, `remoteproc1` attached; CDSP firmware `sleep_statsi.c:537` idle-wakeup crash still open) |
+| 7. Hexagon NPU (`HTP0`) | **done & packaged** (30 Nov: kernel `0041` `dspsignal` + `fastrpc-book4` Queue Monitor / extended map flags + `book4-edge` NPU rules/YAML + `book4-edge-firmware` CDSP shells; 2 Dec: verified on system-packaged stack on clean boot of `7.3.4-6`, `136.91 / 46.62 tok/s`, `remoteproc1` attached; CDSP firmware `sleep_statsi.c:537` idle-wakeup crash still open) |
 | 8. Iris hardware video (`qcom-va-driver`) | **done & packaged** (2 Dec: 6 `qcom-iris` commits in `7.3.4-6` + `qcom-va-driver` `1.1.1-1`; `mpv` zero-copy `2832×1700` + Chromium YouTube AV1/H.264/HEVC/VP9 + Vulkan VPP) |
 | 9. Display awake power (`book4-refresh`) | **done** (30 Nov: 60 Hz extended-vblank on battery saves `1.27 W`, 120 Hz on AC; PSR1 Stage 1 link-standby tested & parked 2 Dec) |
 | 10. Omarchy's own kernel (`linux-omarchy`) with our layer | **in progress** (`7.3.6-6` EL1 speakers + charging work; `pm_test=devices` passes, `pm_test=platform` fails/loses UFS in `late`/`noirq`, reported on `arewearmyet#10`) |
@@ -316,7 +316,7 @@ used for the 4.5 upgrade covers that need for now.
   failure on the 16"; linux-omarchy has many DP/PHY fixes).
 - **Headset microphone** on the jack.
 - **NPU (`HTP0`)**: **done & packaged (30 Nov)** — `dspsignal` (`0041`) +
-  Queue Monitor & extended map flags (`fastrpc`), udev/YAML (`book4-edge`),
+  Queue Monitor & extended map flags (`fastrpc-book4`), udev/YAML (`book4-edge`),
   `c1-00078` CDSP shells (`book4-edge-firmware`), and system-packaged
   clean-boot pass verified on `7.3.4-6` (`2 Dec`, `136.91 / 46.62 tok/s`,
   `qualcomm/fastrpc#377`). **Remaining bug:** Qualcomm CDSP firmware

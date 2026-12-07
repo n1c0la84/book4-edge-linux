@@ -34,6 +34,18 @@ else
     warn "No libfprint package installed."
 fi
 
+# 2b. FastRPC must stay fastrpc-book4 (not [omarchy]'s fastrpc, which auto-starts cdsprpcd)
+if pacman -Q fastrpc-book4 &>/dev/null; then
+    ok "fastrpc-book4 intact ($(pacman -Q fastrpc-book4 | awk '{print $2}'))"
+elif pacman -Q fastrpc &>/dev/null; then
+    fail "fastrpc-book4 was replaced by stock fastrpc! Stop cdsprpcd and reinstall fastrpc-book4 from [book4]."
+else
+    warn "No fastrpc package installed."
+fi
+if systemctl is-active --quiet cdsprpcd.service 2>/dev/null || [[ -e /usr/lib/systemd/system/cdsprpcd.service ]]; then
+    fail "cdsprpcd.service is present or running (causes CDSP crash and 32% CPU ENOSPC loop)!"
+fi
+
 # 3. linux-modules-cleanup.service must remain masked
 mask_state=$(systemctl is-enabled linux-modules-cleanup.service 2>/dev/null || true)
 if [[ $mask_state == masked ]]; then
