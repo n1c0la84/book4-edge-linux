@@ -111,6 +111,15 @@ for f in "${built[@]}"; do
     GNUPGHOME="$SIGN_GNUPGHOME" gpg --batch --yes --detach-sign --use-agent --no-armor -u "$BOOK4_SIGN_FPR" "$f"
     GNUPGHOME="$SIGN_GNUPGHOME" gpg --batch --verify "$f.sig" "$f" 2>/dev/null
 done
+# Drop the retired `fastrpc` package (renamed to `fastrpc-book4`) from the DB and out/
+if [ -f "$OUT/book4.db.tar.gz" ]; then
+    retired=$(bsdtar -tf "$OUT/book4.db.tar.gz" 2>/dev/null | grep -E '^fastrpc-[^-]+-[^-]+/desc$' || true)
+    if [ -n "$retired" ]; then
+        fname=$(bsdtar -xOf "$OUT/book4.db.tar.gz" "$retired" | awk '/^%FILENAME%$/{getline; print; exit}')
+        (cd "$OUT" && GNUPGHOME="$SIGN_GNUPGHOME" repo-remove -q -s -k "$BOOK4_SIGN_FPR" book4.db.tar.gz fastrpc)
+        [ -z "$fname" ] || rm -f "$OUT/$fname" "$OUT/$fname.sig"
+    fi
+fi
 # -R drops each package's older file (and its signature) from out/
 (cd "$OUT" && GNUPGHOME="$SIGN_GNUPGHOME" repo-add -q -R -s -k "$BOOK4_SIGN_FPR" book4.db.tar.gz "${built[@]##*/}")
 # GitHub release assets cannot be symlinks: store the plain files under the names pacman asks for
