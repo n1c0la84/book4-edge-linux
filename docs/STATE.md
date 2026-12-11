@@ -5,7 +5,8 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
-**11 December 2026: post-4.6.1 drift cleanup (0 failed units, `mkinitcpio` unpinned, stock `omarchy.notifications`).**
+**11 December 2026: post-4.6.1 drift cleanup (0 failed units, `mkinitcpio` unpinned, stock `omarchy.notifications`) and `sda6` reclaimed for stock ISO testing.**
+- Reclaimed `sda6` (`74.5 GiB`) to unallocated space for a separate stock `edge-snapdragon` ISO install test: cleaned old caches/ISOs/snapshots/VMs, backed up `sda1`, `sda7` (`BOOK4ESP`), `sfdisk -d`, and `efibootmgr -v` to Unraid (`book4-pre-stock-iso-20261211`, SHA-256 verified), ran `btrfs balance` + `btrfs device remove /dev/sda6 /`, and deleted `sda6`. Daily `/` is now single-device btrfs on `sda5` (`50G / 121G`, `65G` free) alongside `74.5 GiB` unallocated.
 - Masked `samsung-galaxy-book4-edge-14-bdaddr@.service` (installed by Omarchy 4.6's `samsung-galaxy-book4-edge-14-support 1-1`, previously racing `book4-bt-addr.service` and failing at boot) — 0 failed systemd units.
 - Removed `mkinitcpio` from `IgnorePkg` in `/etc/pacman.conf` and upgraded `mkinitcpio 42.1-1` → `42.2-1` cleanly (`book4-boot` rebuilt the `7.3.4-book4` EL2 UKI; `pacman -Qu` empty).
 - Removed leftover unowned `/usr/lib/modules/7.3.4-book4/updates/dkms/v4l2loopback.ko` (plus `depmod -a 7.3.4-book4`), `/etc/systemd/system/v4l2-relayd@book4.service.d`, and old `/etc/pacman*` backups.
