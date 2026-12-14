@@ -5,6 +5,10 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**14 December 2026: fixed the stale `systemd --user` display environment behind six `folio chooser` SIGABRTs.**
+- Six `folio chooser` aborts in 11 s (`14:58:10`–`14:58:21`): the portal file-chooser backend died in `QGuiApplication` init (`QMessageLogger::fatal` → `abort`) because the **systemd user manager** environment pointed at displays that no longer exist (`WAYLAND_DISPLAY=wayland-2`, `DISPLAY=:1`), while the live session is `wayland-1` (Hyprland `2062`, from boot) and `Xwayland :0`. Nothing listened on `wayland-2`; it was a dead socket left on 11 Dec `11:49` by a nested Hyprland launched without `start-hyprland` (DRM seat busy → Wayland backend), whose display names leaked into the shared user manager.
+- Fixed live with `systemctl --user set-environment WAYLAND_DISPLAY=wayland-1 DISPLAY=:0` and removed the stale `/run/user/1000/wayland-2{,.lock}`; `systemd-run --user` now sees `wayland-1`/`:0` and `/usr/bin/folio chooser` stays up. Session-only fix (logout/reboot also clears it); no repo change.
+
 **11 December 2026: post-4.6.1 drift cleanup (0 failed units, `mkinitcpio` unpinned, stock `omarchy.notifications`) and `sda6` reclaimed for stock ISO testing.**
 - Reclaimed `sda6` (`74.5 GiB`) to unallocated space for a separate stock `edge-snapdragon` ISO install test: cleaned old caches/ISOs/snapshots/VMs, backed up `sda1`, `sda7` (`BOOK4ESP`), `sfdisk -d`, and `efibootmgr -v` to Unraid (`book4-pre-stock-iso-20261211`, SHA-256 verified), ran `btrfs balance` + `btrfs device remove /dev/sda6 /`, and deleted `sda6`. Daily `/` is now single-device btrfs on `sda5` (`50G / 121G`, `65G` free) alongside `74.5 GiB` unallocated.
 - Masked `samsung-galaxy-book4-edge-14-bdaddr@.service` (installed by Omarchy 4.6's `samsung-galaxy-book4-edge-14-support 1-1`, previously racing `book4-bt-addr.service` and failing at boot) — 0 failed systemd units.
