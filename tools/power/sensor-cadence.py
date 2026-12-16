@@ -13,6 +13,8 @@ import time
 UNIT = "book4-autobrightness.service"
 LOG = Path("/var/log/book4-sleep.csv")
 PM = Path("/sys/power/suspend_stats")
+AC = Path("/sys/class/power_supply/samsung-galaxybook-ac/online")
+BAT = Path("/sys/class/power_supply/samsung-galaxybook-battery")
 RATE = 19_200_000
 
 
@@ -43,6 +45,25 @@ def sample(seconds=20):
           f"{len(bursts)} changed polls, {periodic}/{len(gaps)} gaps near 1 s", flush=True)
 
 
+def check_power():
+    if AC.read_text().strip() != "0" or (BAT / "status").read_text().strip() != "Discharging":
+        raise RuntimeError("Unplug while awake and wait for Discharging. On AC, lid close only locks")
+    if int((BAT / "capacity").read_text()) <= 10:
+        raise RuntimeError("Low battery. Recharge before testing")
+
+
+def wake_source():
+    try:
+        irq = Path("/sys/power/pm_wakeup_irq").read_text().strip()
+        if irq.isdecimal():
+            path = Path("/sys/kernel/irq") / irq
+            print(f"Wake IRQ {irq}", end=" ")
+            print((path / "actions").read_text().strip(), "hardware IRQ",
+                  (path / "hwirq").read_text().strip())
+    except OSError:
+        print("Wake IRQ details unavailable")
+
+
 def summarize(row):
     # The CSV truncates wall time to minutes. Normalize by CX residency instead.
     cx = int(row["cxsd_ticks"]) / RATE
@@ -51,6 +72,10 @@ def summarize(row):
     minutes = int(row["minutes"])
     print(f"{row['start']}  {minutes} whole min, CX {cx:.1f}s, DDR {ddr:.1f}s, "
           f"CX entries {entries}, APSS entries {row['apss_entries']}, {row['radios']}")
+    if row["status"] != "Discharging/Discharging/Discharging":
+        raise RuntimeError("Charger state changed. Exclude this trial.")
+    if minutes < 2:
+        raise RuntimeError("Woke before two minutes. Exclude this trial.")
     if min(cx, ddr) < 0.9 * minutes * 60 or min(cx, ddr) < 120 or entries <= 0:
         raise RuntimeError("Too short or insufficient collapse. Exclude this trial.")
     print(f"{entries / cx:.4f} entries per second spent in CX collapse", flush=True)
@@ -71,6 +96,7 @@ def check_claim():
 
 def trial(label, active):
     input(f"\n{label}: press Enter when ready to sample, or Ctrl-C to quit. ")
+    check_power()
     restore = False
     try:
         if not active:
@@ -84,15 +110,12 @@ def trial(label, active):
             raise RuntimeError(f"Unexpected {UNIT} state: {state}")
         if active:
             check_claim()
-        # On AC, logind ignores lid close and Omarchy only locks the screen.
-        print("Keep the lid open. Wake with a brief power-button press after 3–5 min.")
-        if input("Type suspend to sleep now, or anything else to cancel: ").strip() != "suspend":
-            raise RuntimeError("Suspend cancelled")
+        check_power()
         offset = LOG.stat().st_size
         before = int((PM / "success").read_text())
         failed = (PM / "fail").read_text()
         start = time.time()
-        subprocess.run(["systemctl", "suspend"], check=True)
+        print("Close the lid now on battery. Reopen after 3–5 min and wait for the report.", flush=True)
         deadline = time.monotonic() + 120
         while int((PM / "success").read_text()) == before:
             if (PM / "fail").read_text() != failed:
@@ -105,6 +128,8 @@ def trial(label, active):
             service("start")
             print("Automatic brightness restarted.", flush=True)
 
+    print(f"Elapsed since lid prompt: {time.time() - start:.1f}s (includes time before lid close).")
+    wake_source()
     print("Resumed. Waiting for the sleep report (usually about one minute).", flush=True)
     deadline = time.monotonic() + 150
     while time.monotonic() < deadline:
@@ -128,7 +153,7 @@ def trial(label, active):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compare", action="store_true",
-                        help="A/B/A with three individually confirmed systemctl suspends; pause auto brightness in B")
+                        help="A/B/A with three manual lid sleeps on battery; pause auto brightness in B")
     if not parser.parse_args().compare:
         sample()
         return
@@ -138,7 +163,8 @@ def main():
         raise RuntimeError("Requires s2idle and the Book4 sleep logger")
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, signal.default_int_handler)
-    print("Save work and keep the lid open. Keep power and radios unchanged. Close other sensor clients. Pause audio.")
+    check_power()
+    print("Save work. Stay on battery. Keep radios unchanged, close other sensor clients and pause audio.")
     for label, active in [("A1 on", True), ("B off", False), ("A2 on", True)]:
         service("is-active")
         trial(label, active)
@@ -148,4 +174,4 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt, EOFError) as error:
-        sys.exit(f"Stopped ({error or 'interrupted'}). Check: systemctl --user status {UNIT}")
+        sys.exit(f"Stopped ({error or 'interrupted'}).")

@@ -5,7 +5,10 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
-**16 December 2026: fixed the sensor comparison on external power.**
+**16 December 2026: use normal lid suspend on battery for the sensor comparison.**
+- Open-lid AC A1: kernel s2idle entry 17:24:07.390, exit 17:24:11.010, CX 0.771 s, DDR 0.772 s. Wake IRQ 133 mapped to msmgpio 92, the sole gpio-keys switch (lid) in the live DT. No corresponding logind lid transition. The short power key press came later (17:27:16). The trigger of the lid IRQ remains unknown. No valid sleep trial. The tool now checks for battery operation, waits for normal lid suspend and prints the wake IRQ on resume. No policy or wake source changes. Live A/B/A pending.
+
+**16 December 2026: first sensor comparison on external power (superseded above).**
 - A1 at 17:18 recorded 19/19 awake ADSP gaps near one second. The lid closed at 17:18:10 and opened at 17:21:19. Omarchy locked, logind never requested suspend (`/etc/systemd/logind.conf.d/30-lid-external-power.conf` sets `HandleLidSwitchExternalPower=ignore`), and the kernel stayed at 21 successes / 0 failures. No sleep sample or brightness service change. The comparison now asks for an explicit `suspend` after each awake sample and calls `systemctl suspend` with the lid open. No policy change. Live A/B/A still pending.
 
 **16 December 2026: traced a change in CX sleep cadence to the day automatic brightness was enabled.**
