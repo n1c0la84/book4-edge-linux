@@ -84,21 +84,28 @@ def trial(label, active):
             raise RuntimeError(f"Unexpected {UNIT} state: {state}")
         if active:
             check_claim()
+        # On AC, logind ignores lid close and Omarchy only locks the screen.
+        print("Keep the lid open. Wake with a brief power-button press after 3–5 min.")
+        if input("Type suspend to sleep now, or anything else to cancel: ").strip() != "suspend":
+            raise RuntimeError("Suspend cancelled")
         offset = LOG.stat().st_size
         before = int((PM / "success").read_text())
         failed = (PM / "fail").read_text()
         start = time.time()
-        print("Close the lid now for 3–5 min. Reopen and wait here for the report.", flush=True)
+        subprocess.run(["systemctl", "suspend"], check=True)
         deadline = time.monotonic() + 120
         while int((PM / "success").read_text()) == before:
-            if time.monotonic() > deadline or (PM / "fail").read_text() != failed:
-                raise RuntimeError("No successful suspend within two awake minutes")
+            if (PM / "fail").read_text() != failed:
+                raise RuntimeError("Kernel suspend failed. Check journalctl -b -u systemd-suspend.service")
+            if time.monotonic() > deadline:
+                raise RuntimeError("No suspend recorded. Check journalctl -b -u systemd-logind")
             time.sleep(1)
     finally:
         if restore:
             service("start")
             print("Automatic brightness restarted.", flush=True)
 
+    print("Resumed. Waiting for the sleep report (usually about one minute).", flush=True)
     deadline = time.monotonic() + 150
     while time.monotonic() < deadline:
         with LOG.open("rb") as f:
@@ -121,7 +128,7 @@ def trial(label, active):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compare", action="store_true",
-                        help="interactive A/B/A with three manual sleeps; temporarily stop auto brightness in B")
+                        help="A/B/A with three individually confirmed systemctl suspends; pause auto brightness in B")
     if not parser.parse_args().compare:
         sample()
         return
@@ -131,7 +138,7 @@ def main():
         raise RuntimeError("Requires s2idle and the Book4 sleep logger")
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, signal.default_int_handler)
-    print("Keep power and radios unchanged. Close other sensor clients. Pause audio.")
+    print("Save work and keep the lid open. Keep power and radios unchanged. Close other sensor clients. Pause audio.")
     for label, active in [("A1 on", True), ("B off", False), ("A2 on", True)]:
         service("is-active")
         trial(label, active)

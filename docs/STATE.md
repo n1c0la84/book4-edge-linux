@@ -5,6 +5,9 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**16 December 2026: fixed the sensor comparison on external power.**
+- A1 at 17:18 recorded 19/19 awake ADSP gaps near one second. The lid closed at 17:18:10 and opened at 17:21:19. Omarchy locked, logind never requested suspend (`/etc/systemd/logind.conf.d/30-lid-external-power.conf` sets `HandleLidSwitchExternalPower=ignore`), and the kernel stayed at 21 successes / 0 failures. No sleep sample or brightness service change. The comparison now asks for an explicit `suspend` after each awake sample and calls `systemctl suspend` with the lid open. No policy change. Live A/B/A still pending.
+
 **16 December 2026: traced a change in CX sleep cadence to the day automatic brightness was enabled.**
 - In the sleep CSV from 16 Nov through 16 Dec (through 13:33, `el2-sleep`, `7.3.4-book4`, ≥10 whole minutes), 9/10 sleeps before 25 Nov reached CX collapse, each with a single entry. From 25 Nov, 19/28 did, median 1.005 entries per second spent collapsed. On 15 Dec there were 47,269 CX entries but only 9 APSS entries in 787 min. The ADSP sensor subscription is a candidate. The earlier ~0.7 W standby draw predates it.
 - [Sensor comparison](sensors.md#testing-the-sleep-cadence) and `tools/power/sensor-cadence.py` added. Read-only run showed 19/19 ADSP GLINK gaps near 1 s while awake. A/B/A still pending (no session bus access from the assistant). No installed changes or suspend initiated.

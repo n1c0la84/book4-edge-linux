@@ -106,14 +106,17 @@ suspend is still unknown.
 From the repo root, on the laptop, as the desktop user:
 
     python3 tools/power/sensor-cadence.py             # read-only, 20 s awake
-    python3 tools/power/sensor-cadence.py --compare   # three manual lid sleeps
+    python3 tools/power/sensor-cadence.py --compare   # three confirmed suspends
 
 Keep the charger connected throughout for a counter test. Leave radios and
 peripherals unchanged, pause audio and close other sensor clients. Use a
-fresh boot if CX isn't collapsing. Wait for the prompt before closing the
-lid each time. Sleep 3–5 minutes, then wait for the delayed report before
-the next trial. The tool never requests suspend. It temporarily stops only
-the user brightness service for B and starts it again on wake or interruption.
+fresh boot if CX isn't collapsing. Save work and keep the lid open. On AC,
+`HandleLidSwitchExternalPower=ignore` means closing the lid only locks
+this laptop. After each awake sample, type `suspend` at the prompt to run
+`systemctl suspend`. After 3–5 minutes briefly press the power button to
+wake, unlock and wait for the delayed report before continuing. The tool
+stops the user brightness service for B and starts it again on wake,
+cancellation or interruption.
 If the terminal is forcibly killed during B, recover with
 `systemctl --user start book4-autobrightness.service`. Leave the DSPs, system
 sensor services, UFS clock holds and AOSD setting alone.
