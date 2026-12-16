@@ -86,3 +86,43 @@ needs neither root nor the video group.
     systemctl --user enable --now book4-autobrightness     # on
     systemctl --user disable --now book4-autobrightness    # off
     journalctl --user -u book4-autobrightness              # what it did
+
+## Testing the sleep cadence
+
+On 25 November the normal EL2 sleep logs changed from one CX collapse per
+sleep to roughly one per second, even when APSS stayed down and CX residency
+exceeded 99%. Automatic brightness began that morning. The Python backlight
+timer is frozen during sleep. Its existing sensor request could outlive it.
+
+The installed binaries match the local build IDs for iio-sensor-proxy 3.9
+and libssc 0.4.4. The brightness client keeps its claim when the panel goes
+off. In the proxy, `client_vanished_cb` releases it on disconnect and
+`client_release` disables polling when the last client leaves. The SSC light
+driver then calls `ssc_sensor_light_close_sync` and libssc sends
+`SSC_MSG_REQUEST_DISABLE_REPORT`. While subscribed, `ssc_client_send` sets
+`SSC_PROCESSOR_APSS` and `SSC_SUSPEND_MODE_WAKEUP`. Firmware behavior during
+suspend is still unknown.
+
+From the repo root, on the laptop, as the desktop user:
+
+    python3 tools/power/sensor-cadence.py             # read-only, 20 s awake
+    python3 tools/power/sensor-cadence.py --compare   # three manual lid sleeps
+
+Keep the charger connected throughout for a counter test. Leave radios and
+peripherals unchanged, pause audio and close other sensor clients. Use a
+fresh boot if CX isn't collapsing. Wait for the prompt before closing the
+lid each time. Sleep 3–5 minutes, then wait for the delayed report before
+the next trial. The tool never requests suspend. It temporarily stops only
+the user brightness service for B and starts it again on wake or interruption.
+If the terminal is forcibly killed during B, recover with
+`systemctl --user start book4-autobrightness.service`. Leave the DSPs, system
+sensor services, UFS clock holds and AOSD setting alone.
+
+Look for a drop in periodic awake GLINK traffic and CX entries per collapsed
+second in B, with both returning in A2. GLINK is shared with other ADSP
+clients. Another light client can keep the sensor running. Check the three
+`journalctl -b -t book4-sleep` reports for comparable CX and DDR residency.
+Exclude missing or failed collapses. The CSV truncates elapsed minutes, so
+the tool divides entries by CX ticks converted at 19.2 MHz. A short test
+can identify a cadence change. Establish any energy saving separately with
+long matched battery-only sleeps.

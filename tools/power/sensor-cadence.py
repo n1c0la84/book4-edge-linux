@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Book4 14": compare ADSP interrupts and CX entries with and without auto brightness."""
+import argparse
+import csv
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+
+UNIT = "book4-autobrightness.service"
+LOG = Path("/var/log/book4-sleep.csv")
+PM = Path("/sys/power/suspend_stats")
+RATE = 19_200_000
+
+
+def interrupts():
+    # Live DT remoteproc@6800000/glink-edge: IPCC client 3, signal 0.
+    with open("/proc/interrupts") as f:
+        ncpu = len(next(f).split())
+        for line in f:
+            fields = line.split()
+            if fields[-4:] == ["ipcc", "196608", "Edge", "glink-smem"]:
+                return sum(map(int, fields[1:1 + ncpu]))
+    raise RuntimeError("ADSP GLINK interrupt not found")
+
+
+def sample(seconds=20):
+    baseline = last = interrupts()
+    start = time.monotonic()
+    bursts = []
+    while time.monotonic() - start < seconds:
+        time.sleep(0.05)
+        count = interrupts()
+        if count != last:
+            bursts.append(time.monotonic() - start)
+            last = count
+    gaps = [b - a for a, b in zip(bursts, bursts[1:])]
+    periodic = sum(0.9 <= gap <= 1.1 for gap in gaps)
+    print(f"ADSP GLINK in {time.monotonic()-start:.1f}s: {last-baseline} IRQs, "
+          f"{len(bursts)} changed polls, {periodic}/{len(gaps)} gaps near 1 s", flush=True)
+
+
+def summarize(row):
+    # The CSV truncates wall time to minutes. Normalize by CX residency instead.
+    cx = int(row["cxsd_ticks"]) / RATE
+    ddr = int(row["ddr_ticks"]) / RATE
+    entries = int(row["cxsd_entries"])
+    minutes = int(row["minutes"])
+    print(f"{row['start']}  {minutes} whole min, CX {cx:.1f}s, DDR {ddr:.1f}s, "
+          f"CX entries {entries}, APSS entries {row['apss_entries']}, {row['radios']}")
+    if min(cx, ddr) < 0.9 * minutes * 60 or min(cx, ddr) < 120 or entries <= 0:
+        raise RuntimeError("Too short or insufficient collapse. Exclude this trial.")
+    print(f"{entries / cx:.4f} entries per second spent in CX collapse", flush=True)
+
+
+def service(action):
+    subprocess.run(["systemctl", "--user", action, UNIT], check=True, timeout=15)
+
+
+def check_claim():
+    invocation = subprocess.check_output(["systemctl", "--user", "show", "-p", "InvocationID",
+                                          "--value", UNIT], text=True, timeout=10).strip()
+    messages = subprocess.check_output(["journalctl", "--user", "-b", "--no-pager", "-o", "cat",
+                                        "_SYSTEMD_INVOCATION_ID=" + invocation], text=True, timeout=10)
+    if not invocation or "light sensor claimed;" not in messages:
+        raise RuntimeError("Cannot verify a light claim for this service invocation")
+
+
+def trial(label, active):
+    input(f"\n{label}: press Enter when ready to sample, or Ctrl-C to quit. ")
+    restore = False
+    try:
+        if not active:
+            restore = True
+            service("stop")
+        time.sleep(3)
+        sample()
+        state = subprocess.check_output(["systemctl", "--user", "show", "-p", "ActiveState",
+                                         "--value", UNIT], text=True, timeout=10).strip()
+        if state != ("active" if active else "inactive"):
+            raise RuntimeError(f"Unexpected {UNIT} state: {state}")
+        if active:
+            check_claim()
+        offset = LOG.stat().st_size
+        before = int((PM / "success").read_text())
+        failed = (PM / "fail").read_text()
+        start = time.time()
+        print("Close the lid now for 3–5 min. Reopen and wait here for the report.", flush=True)
+        deadline = time.monotonic() + 120
+        while int((PM / "success").read_text()) == before:
+            if time.monotonic() > deadline or (PM / "fail").read_text() != failed:
+                raise RuntimeError("No successful suspend within two awake minutes")
+            time.sleep(1)
+    finally:
+        if restore:
+            service("start")
+            print("Automatic brightness restarted.", flush=True)
+
+    deadline = time.monotonic() + 150
+    while time.monotonic() < deadline:
+        with LOG.open("rb") as f:
+            header = f.readline()
+            f.seek(offset)
+            data = f.read()
+        if data.endswith(b"\n"):
+            rows = list(csv.DictReader((header + data).decode().splitlines()))
+            if len(rows) != 1 or int((PM / "success").read_text()) != before + 1:
+                raise RuntimeError("Ambiguous sleep reports")
+            stamp = time.mktime(time.strptime(rows[0]["start"], "%Y-%m-%dT%H:%M:%S"))
+            if stamp < int(start) or (PM / "fail").read_text() != failed:
+                raise RuntimeError("Stale report or failed suspend")
+            summarize(rows[0])
+            return
+        time.sleep(2)
+    raise RuntimeError("Timed out waiting for book4-sleep-log")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compare", action="store_true",
+                        help="interactive A/B/A with three manual sleeps; temporarily stop auto brightness in B")
+    if not parser.parse_args().compare:
+        sample()
+        return
+    if not sys.stdin.isatty() or os.geteuid() == 0:
+        raise RuntimeError("Run as the logged-in user in a terminal")
+    if "[s2idle]" not in Path("/sys/power/mem_sleep").read_text() or not LOG.is_file():
+        raise RuntimeError("Requires s2idle and the Book4 sleep logger")
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.default_int_handler)
+    print("Keep power and radios unchanged. Close other sensor clients. Pause audio.")
+    for label, active in [("A1 on", True), ("B off", False), ("A2 on", True)]:
+        service("is-active")
+        trial(label, active)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt, EOFError) as error:
+        sys.exit(f"Stopped ({error or 'interrupted'}). Check: systemctl --user status {UNIT}")
