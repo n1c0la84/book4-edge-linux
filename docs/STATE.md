@@ -5,6 +5,9 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**16 December 2026: [battery A/B/A](sensors.md#battery-aba-result-16-december-2026) isolated the 1 Hz CX activity to automatic brightness.**
+- On/off/on: awake ADSP GLINK interrupts per 20 s 25/0/24, CX entries 190/1/192, APSS entries 10/1/9. All three sleeps had ≥98% CX and DDR residency. The client reclaimed the sensor after B. The short battery estimates are unusable. Next test is to release just the sensor claim before sleep and reclaim on wake, then measure overnight. No installed change.
+
 **16 December 2026: use normal lid suspend on battery for the sensor comparison.**
 - Open-lid AC A1: kernel s2idle entry 17:24:07.390, exit 17:24:11.010, CX 0.771 s, DDR 0.772 s. Wake IRQ 133 mapped to msmgpio 92, the sole gpio-keys switch (lid) in the live DT. No corresponding logind lid transition. The short power key press came later (17:27:16). The trigger of the lid IRQ remains unknown. No valid sleep trial. The tool now checks for battery operation, waits for normal lid suspend and prints the wake IRQ on resume. No policy or wake source changes. Live A/B/A pending.
 

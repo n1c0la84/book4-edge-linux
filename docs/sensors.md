@@ -129,3 +129,35 @@ Exclude missing or failed collapses. The CSV truncates elapsed minutes, so
 the tool divides entries by CX ticks converted at 19.2 MHz. A short test
 can identify a cadence change. Establish any energy saving separately with
 long matched battery-only sleeps.
+
+### Battery A/B/A result, 16 December 2026
+
+Stopping `book4-autobrightness` for one sleep removed the once-per-second
+CX activity. Restarting it brought the pattern back. All three trials used
+`7.3.4-book4`, `el2-sleep`, Wi-Fi and Bluetooth on, and lid wake (IRQ 133).
+The user journal confirms the stop at 17:35:44, restart at 17:39:29 and
+successful light claim at 17:39:30. Times are local.
+
+| Start | Brightness service | Awake GLINK IRQs in 20 s | CX entries | APSS entries | CX residency | DDR residency |
+|---|---|---:|---:|---:|---:|---:|
+| 17:31:18 | A1 on | 25 | 190 | 10 | 98.0% | 98.1% |
+| 17:36:12 | B off | 0 | 1 | 1 | 98.4% | 98.4% |
+| 17:41:41 | A2 on | 24 | 192 | 9 | 98.1% | 98.2% |
+
+B had one initial CX entry with no repeat in 193.8 seconds of collapse.
+The APSS counts and single kernel resume per trial distinguish these
+transitions from full system wakes. Both USB-C PHY warnings and the PCIe
+L2 timeout occurred in all three trials. Fingerprint USB error -22 occurred
+in both A trials only, but the 15 December 18:57 sleep had 47,269 CX entries
+without that error. The sensor subscription is the leading mechanism.
+This test stopped the whole client and did not trace firmware.
+
+The three short charge estimates were negative after the logger's awake
+correction. Discard them. The test establishes neither a wattage saving nor
+a cause for the separate zero-residency failures.
+
+Next test: keep the brightness process alive, release its light claim on
+logind PrepareForSleep(true) with a bounded delay inhibitor, then reclaim
+on resume. Verify that sampling returns, the brightness offset survives
+and the CX count stays near one. Compare long matched overnight battery
+runs before attributing a power saving.
