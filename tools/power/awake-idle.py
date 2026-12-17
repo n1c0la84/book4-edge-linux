@@ -33,8 +33,12 @@ def domain_labels():
 def read_domains():
     files = [f"/sys/kernel/debug/pm_genpd/power-domain-{d}/idle_states" for d in DOMAINS]
     raw = subprocess.check_output(["sudo", "-n", "/usr/bin/cat", *files], text=True)
+    return parse_domains(raw)
+
+
+def parse_domains(raw):
     tables = raw.split("State  Time(ms)")
-    if len(tables) != len(files) + 1:
+    if len(tables) != len(DOMAINS) + 1:
         raise ValueError("unexpected genpd idle_states format")
     result = {}
     for domain, table in zip(DOMAINS, tables[1:]):

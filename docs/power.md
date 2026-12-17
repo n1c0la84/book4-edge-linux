@@ -318,7 +318,7 @@ The mailbox still delivered 460.7 IRQ/s to CPU0, whose mean retention
 interval was 1.28 ms versus 13.16–18.18 ms on cores 1–3. The first
 cluster is reaching CL5 frequently but in shorter stretches. To test
 whether host polling contributes, compare CPU0, CL5, SS1 and battery
-watts separately after the overnight series. Hold Chrome content,
+watts separately in a dedicated awake run. Hold Chrome content,
 brightness, radios and the 4 ms firmware sample period fixed.
 
 #### Memory frequency monitoring
@@ -343,11 +343,51 @@ firmware control from host monitoring. In kernel `88130f540f67`:
   wait for a busy CPU and requeues after the read completes.
 
 The reads generate traffic. Their contribution to the sustained interrupt
-rate and energy use is unknown. A future controlled comparison could slow
-only host readback, keeping the firmware algorithm, CPU governor and display
-fixed. Compare IRQ rate, residency, performance and battery watts over
-matched runs with a restored baseline. Do not unload memlat or change
-polling during the overnight series.
+rate and energy use is unknown. Keep the firmware algorithm, CPU governor
+and display fixed. Do not unload memlat or change polling during suspend
+tests.
+
+#### Awake memory polling comparison
+
+Run from the desktop as the logged-in user. Start on battery with the lid
+open, lighting steady, a static desktop and no changes to apps or radios.
+Keep these conditions for a full logger minute before launch. The normal
+`book4-drain` service must be active. Stay nearby as automatic screen lock
+is inhibited for the run.
+
+```sh
+python3 tools/power/memlat-test.py
+```
+
+With `--check` only read the unprivileged controls, counters and recent
+telemetry. The full test requests sudo and an Omarchy ScreenSaver inhibitor
+bound to its private D-Bus connection. Allow about 19 minutes. Each phase
+settles for 22–82 seconds before five full minutes synchronized to the logger.
+A1 uses the existing 2 ms setting. B changes only the three deferrable
+remote devfreq monitoring intervals to 100 ms. A2 starts after restoration
+to 2 ms. Host transition statistics can miss short votes in B.
+
+The isolated Python helper reads the four genpd tables. It checks the board,
+governors, timers and original values, serializes concurrent runs with flock,
+and verifies each write. It restores all three on leaving B, including partial
+failure, pipe closure, Ctrl-C or a 420-second helper alarm. Forced termination
+of the privileged helper itself (SIGKILL) can bypass cleanup. If interrupted
+check all three before any sleep measurement. Reboot if they have not returned
+to 2 ms.
+
+```sh
+cat /sys/class/devfreq/{ddr,llcc,ddr-qos}/polling_interval
+```
+
+The report uses the logger's end timestamps, battery current × voltage and
+endpoint counter deltas. Brightness drift suppresses the watt comparison
+while preserving the counter results. Changes in logged Wi-Fi, keyboard
+light, display state or discharge status invalidate the run. Radio blocks and
+panel state are also checked at endpoints. Brief changes between samples
+can escape detection. Discard visibly disturbed runs. Compare B with both
+controls and their spread. A negative watt difference means lower measured
+draw in B. Repeat and check performance before considering a default change.
+Run `python3 -B tools/power/test_memlat.py` for unprivileged fixture tests.
 
 #### Repeat the awake sample
 
