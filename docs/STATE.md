@@ -5,6 +5,9 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**17 December 2026: [release the ambient light claim across suspend](sensors.md#suspend-aware-brightness-17-december-2026).**
+- Updated `userspace/sensors/book4-autobrightness` to handle logind sleep signals, release under a bounded delay inhibitor and reclaim on resume. Cancels the ramp and preserves the user's offset. No kernel, DSP or lid policy changes. Offline lifecycle tests passed, including real pipe closure on a failed release. Live installation and a battery lid sleep with the client running remain to verify. No energy saving measured yet.
+
 **16 December 2026: [battery A/B/A](sensors.md#battery-aba-result-16-december-2026) isolated the 1 Hz CX activity to automatic brightness.**
 - On/off/on: awake ADSP GLINK interrupts per 20 s 25/0/24, CX entries 190/1/192, APSS entries 10/1/9. All three sleeps had ≥98% CX and DDR residency. The client reclaimed the sensor after B. The short battery estimates are unusable. Next test is to release just the sensor claim before sleep and reclaim on wake, then measure overnight. No installed change.
 

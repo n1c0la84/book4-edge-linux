@@ -95,7 +95,7 @@ exceeded 99%. Automatic brightness began that morning. The Python backlight
 timer is frozen during sleep. Its existing sensor request could outlive it.
 
 The installed binaries match the local build IDs for iio-sensor-proxy 3.9
-and libssc 0.4.4. The brightness client keeps its claim when the panel goes
+and libssc 0.4.4. The original brightness client kept its claim when the panel went
 off. In the proxy, `client_vanished_cb` releases it on disconnect and
 `client_release` disables polling when the last client leaves. The SSC light
 driver then calls `ssc_sensor_light_close_sync` and libssc sends
@@ -156,8 +156,33 @@ The three short charge estimates were negative after the logger's awake
 correction. Discard them. The test establishes neither a wattage saving nor
 a cause for the separate zero-residency failures.
 
-Next test: keep the brightness process alive, release its light claim on
-logind PrepareForSleep(true) with a bounded delay inhibitor, then reclaim
-on resume. Verify that sampling returns, the brightness offset survives
-and the CX count stays near one. Compare long matched overnight battery
-runs before attributing a power saving.
+### Suspend-aware brightness (17 December 2026)
+
+The client subscribes to logind's `PrepareForSleep` and holds a sleep delay
+inhibitor while awake. On sleep it stops any brightness ramp, ignores
+sensor notifications and sends `ReleaseLight` from the same D-Bus client
+that claimed the sensor. It closes the inhibitor even on a timeout (1.5 s
+for release). Other clients can still hold their own claims. An ordinary
+screen lock or DPMS off leaves the subscription alone.
+
+On resume or cancelled suspend the client renews the inhibitor and claims
+the sensor again. Transient claim errors retry after ten seconds. The
+first post-resume brightness reading initializes the backlight baseline
+without learning an offset from a firmware reset. If logind denies the
+inhibitor, the service logs a warning and still handles the sleep signal.
+
+Run the offline tests with `python3 -B -m unittest discover -s userspace/sensors`.
+After upgrading the package, restart the running user service with
+`systemctl --user restart book4-autobrightness`. Verify with a normal
+3–5 minute lid sleep on battery, leaving automatic brightness enabled:
+
+    journalctl --user -b -u book4-autobrightness -n 12 -o cat
+    journalctl -b -t book4-sleep -n 1 -o cat
+
+Wait about a minute after opening the lid for the new sleep report.
+Expect a release before suspend and a claim after wake with the same
+offset. Check that the panel responds to changes in light. Look for one
+or a few CX entries with high CX/DDR residency, and normal periodic
+GLINK activity while awake. The original A/B/A should now have similar
+sleep counts in all three trials. Compare long matched battery sleeps
+before estimating energy savings.

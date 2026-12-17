@@ -10,7 +10,7 @@
 # - A brightness set by hand (keys, OSD, brightnessctl) is kept: the difference
 #   to the curve becomes an offset that applies from then on, and is saved in
 #   $XDG_STATE_HOME/book4-autobrightness/offset.
-# - Leaves the panel alone while it is off (DPMS, lock).
+# - Leaves the panel alone while it is off and releases the sensor across sleep.
 #
 # Run as a user service: systemctl --user enable --now book4-autobrightness
 # Turn off:              systemctl --user disable --now book4-autobrightness
@@ -60,6 +60,15 @@ class AutoBrightness:
         self.target = None       # percent we are moving to
         self.last_set = None     # raw value we wrote last
         self.timer = 0
+        self.sleeping = False
+        self.inhibitor = None
+        self.retry = 0
+        self.login = Gio.DBusProxy.new_sync(
+            self.sys_bus, Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES, None,
+            "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", None)
+        self.login.connect("g-signal", self.on_login_signal)
+        self.login.connect("notify::g-name-owner", self.on_login_owner)
+        self.inhibit()
         self.proxy = Gio.DBusProxy.new_sync(
             self.sys_bus, Gio.DBusProxyFlags.NONE, None,
             "net.hadess.SensorProxy", "/net/hadess/SensorProxy", "net.hadess.SensorProxy", None)
@@ -71,8 +80,74 @@ class AutoBrightness:
         # a change by hand is noticed (and kept) promptly.
         GLib.timeout_add_seconds(1, self.tick)
 
+    # --- suspend -----------------------------------------------------------
+    def inhibit(self):
+        # logind waits for the last delay FD to close before freezing userspace.
+        if self.sleeping or self.inhibitor is not None or not self.login.get_name_owner():
+            return
+        try:
+            reply, fds = self.login.call_with_unix_fd_list_sync(
+                "Inhibit", GLib.Variant("(ssss)", ("sleep", "book4-autobrightness",
+                                                   "Release ambient light sensor", "delay")),
+                Gio.DBusCallFlags.NONE, 1500, None, None)
+            self.inhibitor = fds.get(reply.unpack()[0])  # owned duplicate
+        except GLib.Error as e:
+            log(f"Sleep delay unavailable, release is best effort: {e}")
+
+    def drop_inhibitor(self):
+        if self.inhibitor is not None:
+            os.close(self.inhibitor)
+            self.inhibitor = None
+
+    def on_login_owner(self, *_):
+        # A restarted logind no longer holds the other end of the pipe.
+        self.drop_inhibitor()
+        if self.login.get_name_owner():
+            self.resume()
+
+    def on_login_signal(self, _proxy, _sender, name, params):
+        if name != "PrepareForSleep":
+            return
+        preparing, = params.unpack()
+        if not preparing:
+            self.resume()
+            return
+        if self.sleeping:
+            return
+        self.sleeping = True
+        try:
+            if self.timer:
+                GLib.source_remove(self.timer)
+                self.timer = 0
+            if self.retry:
+                GLib.source_remove(self.retry)
+                self.retry = 0
+            # A backlight reset on resume is not a manual adjustment.
+            self.last_set = self.smooth = self.lux_s = self.target = None
+            if self.proxy.get_name_owner():
+                self.proxy.call_sync("ReleaseLight", None, Gio.DBusCallFlags.NO_AUTO_START, 1500, None)
+                log("light sensor released for sleep")
+        except GLib.Error as e:
+            log(f"ReleaseLight failed: {e}")
+        finally:
+            self.drop_inhibitor()
+
+    def resume(self):
+        was_sleeping = self.sleeping
+        self.sleeping = False
+        self.inhibit()
+        if was_sleeping:
+            self.claim()
+
     # --- sensor ------------------------------------------------------------
+    def retry_claim(self):
+        self.retry = 0
+        self.claim()
+        return False
+
     def claim(self):
+        if self.sleeping:
+            return
         if not self.proxy.get_name_owner():
             log("iio-sensor-proxy not running; waiting")
             return
@@ -81,10 +156,15 @@ class AutoBrightness:
             log("no ambient light sensor yet; waiting")
             return
         try:
-            self.proxy.call_sync("ClaimLight", None, Gio.DBusCallFlags.NONE, -1, None)
+            self.proxy.call_sync("ClaimLight", None, Gio.DBusCallFlags.NO_AUTO_START, 2000, None)
         except GLib.Error as e:
             log(f"ClaimLight failed: {e}")
+            if not self.retry:
+                self.retry = GLib.timeout_add_seconds(10, self.retry_claim)
             return
+        if self.retry:
+            GLib.source_remove(self.retry)
+            self.retry = 0
         log(f"light sensor claimed; offset {self.offset:+.0f}%")
         lvl = self.proxy.get_cached_property("LightLevel")
         if lvl is not None:
@@ -99,6 +179,8 @@ class AutoBrightness:
         self.claim()
 
     def on_props(self, _proxy, changed, _invalidated):
+        if self.sleeping:
+            return
         changed = changed.unpack()
         if "HasAmbientLight" in changed:
             self.claim()
@@ -116,7 +198,7 @@ class AutoBrightness:
         self.sys_bus.call_sync(
             "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
             "org.freedesktop.login1.Session", "SetBrightness",
-            GLib.Variant("(ssu)", ("backlight", DEVICE, raw)), None, Gio.DBusCallFlags.NONE, -1, None)
+            GLib.Variant("(ssu)", ("backlight", DEVICE, raw)), None, Gio.DBusCallFlags.NONE, 1500, None)
         self.last_set = raw
 
     def panel_on(self):
