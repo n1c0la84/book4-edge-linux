@@ -16,7 +16,7 @@ TRANSITIONS = {
 }
 
 
-def audit(lines, counts, offsets, delays):
+def audit(lines, counts, offsets, delays, sleep_boot=None):
     # Times in book4-live are monotonic within a boot. Never match across
     # suspend (the monotonic clock stops) or across separate boot files.
     transition = None
@@ -27,7 +27,8 @@ def audit(lines, counts, offsets, delays):
             if sleep is None or "book4-sleep[" not in line or "slept " not in line:
                 continue
             match = REPORT.search(line)
-            if sleep["exited"] and match and int(match[1]) >= 3:
+            selected = sleep_boot is None or f"[{sleep_boot}] slept " in line
+            if selected and sleep["exited"] and match and int(match[1]) >= 3:
                 cx, ddr = float(match[2]), float(match[3])
                 group = "zero" if cx == ddr == 0 else "high" if min(cx, ddr) >= 90 else "partial"
                 counts[group] += 1
@@ -83,6 +84,8 @@ def audit(lines, counts, offsets, delays):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sleep-boot", metavar="TAG",
+                        help="limit sleep reports to an exact boot tag, e.g. el2-sleep")
     parser.add_argument("logs", nargs="*", type=Path, help="one book4-live log per boot (default: all)")
     args = parser.parse_args()
     paths = args.logs or sorted(Path("/var/log/book4-live").glob("*.log"))
@@ -91,7 +94,7 @@ def main():
     counts, offsets, delays = Counter(), Counter(), []
     for path in paths:
         with path.open(errors="replace") as stream:
-            audit(stream, counts, offsets, delays)
+            audit(stream, counts, offsets, delays, args.sleep_boot)
 
     print(f"{len(paths)} logs, {counts['entries']} suspend entries")
     print("Wi-Fi transitions   total  with faults  faults within 1 s")
@@ -101,6 +104,8 @@ def main():
     if delays:
         print(f"Matched delay: {min(delays):.1f}–{max(delays):.1f} ms")
     print("IOVA modulo 2048:", " ".join(f"{n:#x}={v}" for n, v in sorted(offsets.items())))
+    if args.sleep_boot:
+        print(f"Sleep report filter: [{args.sleep_boot}] (Wi-Fi and entry totals cover all boots)")
     print("Sleep reports >=3 logged min; high = both CX and DDR >=90%")
     print("Residency    total  CDSP crash earlier in boot  EC -13  USB0 L2  USB1 L2  PCIe L2")
     for group in ("zero", "partial", "high"):

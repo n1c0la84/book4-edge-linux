@@ -5,6 +5,10 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**17 December 2026: [healthy EC trace at 10:01](power.md#ec-interrupt-ordering-on-resume).**
+- Private capture `~/src/book4-acpi/linux-state/ec-resume-20261217-100136-sqdi7z.trace` retained 872/872 events. All 191 bus 4 transfers succeeded. No EC IRQ or bus 5 read, so the race remains untested. CX/DDR 98.2%, CX entries 2, APSS 1. Brightness released and reclaimed. Ignore the short −2.37 W estimate.
+- Added `--sleep-boot el2-sleep` to `tools/power/book4-log-audit.py`. On the daily setup, EC −13 occurred in 6/6 zero-residency and 0/24 high-residency sleeps. The healthy 685-minute case with errors was `el2-mods+hpdc`. Five of the six daily failures followed CDSP crashes. No driver change. Next measurement is the normal untraced overnight battery baseline with radios on.
+
 **17 December 2026: [EC interrupt ordering on resume](power.md#ec-interrupt-ordering-on-resume).**
 - All eight observed EC failures followed the same event-bus then battery-bus sequence. Kernel `88130f540f67` restores device IRQs before early resume re-enables runtime PM on both GENI controllers. The race is plausible and needs a trace. Added `bash tools/power/ec-resume-trace.sh` for one normal battery lid sleep. Private output goes to `~/src/book4-acpi/linux-state/ec-resume-*.trace`. Live `--check` and offline simulations passed. Privileged capture still pending. No driver, wake policy or installed changes.
 - Keep the overnight baseline separate and untraced. None of the 17 daily EL2 sleeps ≥150 whole minutes on 7.3.4-book4 combined three discharging readings with positive CX residency. Leave the charger disconnected until the delayed report.

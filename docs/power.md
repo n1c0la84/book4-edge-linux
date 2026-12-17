@@ -14,12 +14,21 @@ derive sleep duration from their timestamp differences.
 
 ### Failed collapse and EC timing
 
-11 saved boot logs through 17 December 09:20, 32 qualifying reports:
+11 saved boot logs through 17 December 10:06, 33 qualifying reports:
 
 | CX and DDR | Reports | CDSP crash logged earlier in boot or during entry | EC event read -13 | PCIe and both USB-C L2 warnings |
 |---|---:|---:|---:|---:|
 | Both zero | 7 | 6 | 7 | 7 |
-| Both ≥90% | 25 | 0 | 1 | 25 |
+| Both ≥90% | 26 | 0 | 1 | 26 |
+
+Use `python3 tools/power/book4-log-audit.py --sleep-boot el2-sleep` to
+isolate the daily configuration. The filter matches the full report tag
+and leaves Wi-Fi and total suspend entry counts unchanged. On this setup
+6/6 zero-residency sleeps had EC errors versus 0/24 high-residency sleeps.
+Five of those six followed CDSP crashes. The other three reports came from
+`el2-mods` (one zero with errors, one high without) and `el2-mods+hpdc`
+(the 685-minute high-residency sleep with errors). The errors occur on
+resume, so this association cannot establish why collapse failed earlier.
 
 Several reports share a boot and failure state. Six of seven zero reports
 came from just three boots with a CDSP crash. The 16 December 13:33 failure
@@ -39,6 +48,22 @@ callbacks around resume, including one healthy run. Preserve pending
 events and charger handling.
 
 ### EC interrupt ordering on resume
+
+**Healthy control, 17 December 10:01–10:04.** The trace retained 872/872
+events. Both GENI noirq callbacks succeeded. Early resume took 528.487 ms
+system-wide. The first observed controller runtime resume after sleep
+started 3.790 ms after that phase ended, on b80000 with disable depth zero.
+The EC's driver resume began 3.852 ms after the phase ended and succeeded.
+All 191 bus 4 transfers across the trace returned their requested message
+counts. IRQ 249 never fired, there were no bus 5 reads and no −13 returns.
+This confirms normal battery access. The suspected interrupt path was
+untested. The phase duration does not measure either controller's individual
+runtime PM disable interval.
+
+The lid woke the system (IRQ 133, GPIO 92). The same brightness process
+released and reclaimed the sensor. CX and DDR reached 98.2% with two CX
+entries and one APSS entry, both radios on. Discard the −2.37 W estimate
+from this short run. Keep the next overnight measurement untraced.
 
 On the 14-inch system, IRQ 249 is the EC's threaded, non-wake interrupt
 (msmgpio 66, edge, action 4-0064). Its number can change. The battery
