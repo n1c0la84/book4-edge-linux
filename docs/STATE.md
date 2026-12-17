@@ -1,5 +1,7 @@
 # State
 
+**Memlat handoff and roadmap: [memlat-handoff.md](memlat-handoff.md)** (17 December 2026).
+
 **Start here: [ROADMAP.md](ROADMAP.md)** (17 November 2026): the single list of
 what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
