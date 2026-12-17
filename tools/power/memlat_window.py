@@ -79,7 +79,13 @@ def phase(name, ms, ddr_stats):
         check(ms)
         domains = "".join(p.read_text() for p in GENPD)
         if ddr_stats:
-            print(json.dumps([domains, DDR_STATS.read_text()]), flush=True)
+            try:
+                raw = DDR_STATS.read_text()
+            except OSError as error:
+                # The optional statistics file is independent of genpd and
+                # polling read-back. Keep those mandatory checks intact.
+                raw = {"error": str(error)}
+            print(json.dumps([domains, raw]), flush=True)
         else:
             print(json.dumps(domains), flush=True)
 

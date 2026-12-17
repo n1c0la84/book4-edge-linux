@@ -547,6 +547,48 @@ Until then the existing 100 ms setting is a reversible experiment with
 lower time resolution. Check repeatable fixed-brightness power savings
 and loaded performance before selecting a default.
 
+#### Stale DDR duration counters, 17 December
+
+At 14:37:01 the user's A1 phase began with the stock 2 ms host intervals.
+The two samples 55 seconds apart had no increase in DDR frequency duration.
+The original tool stopped before B. All three intervals still read 2 ms.
+This says nothing about whether DDR was changing frequency. Four older
+captures in `~/src/book4-acpi/linux-state/*/qcom_stats-ddr_stats.txt`
+each contain ten frequency bins with zero duration. The live run did
+not preserve raw values and could also have seen unchanged nonzero totals.
+
+The live `/soc@0/sram@c3f0000` node matches `qcom,rpmh-stats` but lacks
+`qcom,qmp`. The AOSS QMP provider is bound at `power-management@c300000`.
+In the installed kernel, `qmp_get()` requires the phandle. Without it
+`qcom_stats_probe()` keeps a null handle and `qcom_ddr_stats_show()`
+skips the DDR freqsync request before reading shared memory.
+[Qualcomm's driver change](https://lkml.iu.edu/2506.1/04080.html)
+describes the need for this request on recent SoCs. The local
+`qcom-stats.yaml` binding permits the property for this compatible.
+The missing request is verified in source. Whether this firmware responds
+with fresh data still needs a hardware test.
+
+The optional overlay `dts/src/x1e80100-book4-edge-14-ddr-stats.dtso`
+adds only that phandle. Compiled with `dtc -@` and applied offline with
+`fdtoverlay` to the local 7.3.4 Book4 Edge 14 DTB. Sorted decompilation
+showed one new property, pointing to the existing AOSS QMP provider.
+It is outside the normal overlay list. No installation, reboot or runtime
+overlay. The stats driver obtains its handle at probe time.
+
+After a separate test boot, use the three-second check first. It reads
+only the debugfs file twice via sudo, leaving polling and idle policy alone.
+
+```sh
+python3 tools/power/memlat-test.py --probe-ddr
+```
+
+Look for advancing frequency durations before repeating the residency
+comparison. With `--ddr-stats`, missing, malformed, reset or stationary
+firmware data now produces an explicit unavailable result for that phase.
+Skip the DDR comparison in that case. The Linux vote counts, CPUCP and
+idle results remain separate. Mandatory interval, genpd, timing and
+restoration checks still apply.
+
 #### Repeat the awake sample
 
 From a normal terminal, leave the screen on and the desktop untouched:

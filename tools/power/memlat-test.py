@@ -126,6 +126,8 @@ def vote_counts():
 def ddr_ticks(raw):
     # qcom_stats omits frequency bins until the first visit. Keep clock plan
     # indices as part of the key, and exclude separate low-power-mode rows.
+    if isinstance(raw, dict) and "error" in raw:
+        raise ValueError(raw["error"])
     ticks = {}
     for line in raw.splitlines():
         if line.startswith("DDR LPM Stat"):
@@ -142,21 +144,45 @@ def ddr_ticks(raw):
     return ticks
 
 
-def memory_report(before, after, elapsed):
-    votes0, ticks0 = before
-    votes1, ticks1 = after
-    if not ticks0.keys() <= ticks1.keys() or votes0.keys() != votes1.keys():
-        raise ValueError("missing memory counters")
-    changes = {bus: votes1[bus] - n for bus, n in votes0.items()}
+def ddr_report(raw0, raw1):
+    ticks0, ticks1 = ddr_ticks(raw0), ddr_ticks(raw1)
+    if not ticks0.keys() <= ticks1.keys():
+        raise ValueError("missing DDR frequency bins")
     bins = {key: n - ticks0.get(key, 0) for key, n in ticks1.items()}
-    if min(changes.values()) < 0 or min(bins.values()) < 0:
-        raise ValueError("memory counter reset")
+    if min(bins.values()) < 0:
+        raise ValueError("DDR counter reset")
     total = sum(bins.values())
     if not total:
-        raise ValueError("DDR duration counters did not advance")
-    rates = " ".join(f"{bus} {count / elapsed:.2f}" for bus, count in changes.items())
+        detail = "all zero" if not any(ticks1.values()) else "unchanged"
+        raise ValueError(f"DDR frequency durations {detail} across {len(bins)} bins")
     shares = " ".join(f"{mhz}/{idx} {100 * n / total:.1f}%" for (mhz, idx), n in sorted(bins.items()) if n)
-    return f"Linux vote transitions/s: {rates}\nDDR frequency ticks ({total}), MHz/plan: {shares}"
+    return f"DDR frequency ticks ({total}), MHz/plan: {shares}"
+
+
+def memory_report(before, after, elapsed):
+    votes0, raw0 = before
+    votes1, raw1 = after
+    if votes0.keys() != votes1.keys():
+        raise ValueError("missing Linux vote counters")
+    changes = {bus: votes1[bus] - n for bus, n in votes0.items()}
+    if min(changes.values()) < 0:
+        raise ValueError("Linux vote counter reset")
+    rates = " ".join(f"{bus} {count / elapsed:.2f}" for bus, count in changes.items())
+    try:
+        residency = ddr_report(raw0, raw1)
+    except ValueError as error:
+        residency = f"DDR residency unavailable ({error}). Skip DDR residency comparison."
+    return f"Linux vote transitions/s: {rates}\n{residency}"
+
+
+def probe_ddr():
+    # Check the firmware counter independently of all polling experiments.
+    command = ["sudo", "-n", "/usr/bin/cat", str(window.DDR_STATS)]
+    subprocess.run(["sudo", "-v"], check=True)
+    first = subprocess.check_output(command, text=True)
+    time.sleep(3)
+    last = subprocess.check_output(command, text=True)
+    print(ddr_report(first, last))
 
 
 def measure(helper, name, initial, labels, brightness, quick, memory_reports=None):
@@ -185,7 +211,7 @@ def measure(helper, name, initial, labels, brightness, quick, memory_reports=Non
         raw = json.loads(exchange(helper, token))
         if memory_reports is not None:
             raw, ddr = raw
-            memory.append((votes, ddr_ticks(ddr)))
+            memory.append((votes, ddr))
         return counters, awake.parse_domains(raw)
 
     before = time.monotonic()
@@ -263,11 +289,22 @@ def main():
                         help="3 min, 5 s settling and 55 s of counters per phase, no watt comparison")
     parser.add_argument("--ddr-stats", action="store_true",
                         help="also compare Linux vote transitions and Qualcomm DDR frequency residency")
+    parser.add_argument("--probe-ddr", action="store_true",
+                        help="read DDR counters twice over 3 s using sudo, without changing polling")
     args = parser.parse_args()
+    if args.probe_ddr and (args.quick or args.check or args.ddr_stats):
+        parser.error("use --probe-ddr on its own")
     if os.geteuid() == 0:
         parser.error("run as your desktop user, without sudo")
     if b"samsung,galaxy-book4-edge-14" not in (awake.DT / "compatible").read_bytes().split(b"\0"):
         parser.error("expected Book4 Edge 14")
+    if args.ddr_stats or args.probe_ddr:
+        node = awake.DT / "soc@0/sram@c3f0000"
+        if node.is_dir() and not (node / "qcom,qmp").exists():
+            print("No qcom,qmp on RPMh stats. DDR durations may be stale. Linux vote counts are separate.")
+    if args.probe_ddr:
+        probe_ddr()
+        return
     window.check(2)
     labels = awake.domain_labels()
     if list(labels.values()).count("CL5") != 3 or "SS1" not in labels.values():
@@ -285,7 +322,7 @@ def main():
     if args.ddr_stats:
         print("Linux vote counters:", vote_counts())
         if args.check:
-            print("Privileged DDR counters are checked at A1 start only during a live run.")
+            print("Use --probe-ddr separately to check privileged DDR counters without changing polling.")
     if not args.check:
         minutes = 3 if args.quick else 19
         print(f"Keep lid open on battery, hands off for ~{minutes} min. Automatic screen lock will be inhibited.")

@@ -127,6 +127,18 @@ with patch.object(Path, "read_bytes", return_value=b"samsung,galaxy-book4-edge-1
         self.assertIn("ddr 2.00", reports[0])
         self.assertIn("200/0 100.0%", reports[0])
 
+        reports.clear()
+        stale = json.dumps(["domains", row + "0"])
+        exchange.side_effect = ["A1", stale, stale, "B", stale, stale, "A2", stale, stale]
+        with patch.object(test, "vote_counts", side_effect=[{"ddr": n} for n in range(6)]):
+            for phase in ("A1", "B", "A2"):
+                test.measure(None, phase, {}, {}, set(), quick=True, memory_reports=reports)
+        self.assertEqual(len(reports), 3)
+        for report in reports:
+            self.assertIn("Linux vote transitions/s", report)
+            self.assertIn("all zero", report)
+            self.assertNotIn("%", report)
+
     def test_memory_report(self):
         for bus in window.BUSES:
             (bus / "trans_stat").write_text("From : To\nTotal transition : 25\n")
@@ -136,17 +148,31 @@ with patch.object(Path, "read_bytes", return_value=b"samsung,galaxy-book4-edge-1
                "DDR Freq 200Mhz:\tCP IDX:0\tcount:2\tDuration (ticks):50\n")
         ticks = test.ddr_ticks(raw)
         self.assertEqual(ticks, {(200, 0): 50})
-        after = test.ddr_ticks(raw.replace("ticks):50\n", "ticks):125\n") +
-                               "DDR Freq 547Mhz:\tCP IDX:1\tcount:1\tDuration (ticks):25\n")
-        report = test.memory_report((votes, ticks), (dict(votes, ddr=45), after), 10)
+        after = (raw.replace("ticks):50\n", "ticks):125\n") +
+                 "DDR Freq 547Mhz:\tCP IDX:1\tcount:1\tDuration (ticks):25\n")
+        report = test.memory_report((votes, raw), (dict(votes, ddr=45), after), 10)
         self.assertIn("ddr 2.00", report)
         self.assertIn("200/0 75.0% 547/1 25.0%", report)
-        for bad in (raw + raw, "unsupported", ""):
+        for bad in (raw + raw, "unsupported", "", raw, raw.replace(":50\n", ":12\n"),
+                    {"error": "missing debugfs file"}):
             with self.assertRaises(ValueError):
-                test.ddr_ticks(bad)
-        for bad in ({}, ticks, {(200, 0): 12}):
-            with self.assertRaises(ValueError):
-                test.memory_report((votes, ticks), (votes, bad), 10)
+                test.ddr_report(raw, bad)
+            report = test.memory_report((votes, raw), (dict(votes, ddr=45), bad), 10)
+            self.assertIn("ddr 2.00", report)
+            self.assertIn("DDR residency unavailable", report)
+            self.assertNotIn("%", report)
+        with self.assertRaisesRegex(ValueError, "Linux vote counter reset"):
+            test.memory_report((votes, raw), (dict(votes, ddr=0), raw), 10)
+
+    def test_stale_ddr_probe(self):
+        raw = "DDR Freq 200Mhz: CP IDX:1 count:1 Duration (ticks):0"
+        with patch.object(test.subprocess, "run"), patch.object(test.time, "sleep"), \
+                patch.object(test.subprocess, "check_output", return_value=raw) as read, \
+                patch.object(window, "write") as write:
+            with self.assertRaisesRegex(ValueError, "all zero"):
+                test.probe_ddr()
+            self.assertEqual(read.call_count, 2)
+            write.assert_not_called()
 
     def test_metrics(self):
         labels = {(f"cpu-cluster{i}", "S1"): "CL5" for i in range(3)}

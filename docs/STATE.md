@@ -5,6 +5,11 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**17 December 2026: [DDR durations stale on the running DT](power.md#stale-ddr-duration-counters-17-december).**
+- The 14:37:01 quick run stopped after A1. No B phase. All polling intervals verified at 2 ms. The live RPMh stats node lacks `qcom,qmp`, so qcom_stats skips DDR freqsync. Four older captures under `~/src/book4-acpi/linux-state/*/qcom_stats-ddr_stats.txt` have ten frequency bins each and zero duration throughout.
+- Added an experimental, uninstalled `dts/src/x1e80100-book4-edge-14-ddr-stats.dtso`. Offline compilation and application to the local Book4 DTB changed only the stats link to AOSS. Hardware effect unverified. Keep the existing boot configuration for the overnight baseline. After a separate test boot use `python3 tools/power/memlat-test.py --probe-ddr` before comparing residency.
+- Stale or unreadable DDR stats now leave the other measurements usable. Eight tests passed, including a simulated stale A1/B/A2. No live hardware, boot or service changes.
+
 **17 December 2026: [memory polling consumers and independent DDR counters](power.md#who-consumes-memory-polling-on-this-book4).**
 - On 7.3.4-book4 the firmware votes autonomously after driver setup. Found no active passive-governor dependency or memory cooling device. A zero interval would leave misleading transition accounting. Keep 2 ms as the installed default during testing and preserve firmware setup and the 4 ms CPUCP timer.
 - At 14:32 the three host counters recorded 1,036/701/217 transitions in 30 s at 2 ms. Added `python3 tools/power/memlat-test.py --quick --ddr-stats` to compare sampled vote rates with independent DDR frequency durations during the existing 2/100/2 ms test. Seven fixture tests and unprivileged preflight passed. Live debugfs access needs a normal terminal. No interval, kernel or service changes during this investigation.

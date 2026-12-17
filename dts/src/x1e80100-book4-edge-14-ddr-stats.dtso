@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/dts-v1/;
+/plugin/;
+
+// Experimental Book4 Edge 14 boot-time overlay. Let qcom_stats request
+// DDR frequency duration updates from AOSS when ddr_stats is read.
+&{/soc@0/sram@c3f0000} {
+	qcom,qmp = <&aoss_qmp>;
+};
