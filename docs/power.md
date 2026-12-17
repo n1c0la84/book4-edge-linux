@@ -153,6 +153,112 @@ on this WCN7850. Compare fault counts per connection transition on a
 separate test kernel with a reviewed fix. Keep IOMMU protection enabled.
 Do not unload the live Wi-Fi driver or remove the PCI endpoint.
 
+### Board power paths on the 14-inch Book4
+
+17 December, kernel `88130f540f67`, daily EL2. The evidence below combines
+the running DT and driver links, the installed sleep hook, kernel source
+and 99 firmware recipes decoded from the local DSDT. The recipes describe
+requested states. They cannot establish the measured voltage or current
+of a rail during Windows or Linux suspend.
+
+`python3 tools/power/book4-log-audit.py --sleep-boot el2-sleep` now checks
+two sequences in the saved logs. All 24 high-residency and all six
+zero-residency reports through 10:06 had **both** sequences:
+
+1. PCIe 1c08000 logged link up, then ath12k printed the firmware version
+   for 0004:01:00.0 before kernel suspend exit.
+2. The fingerprint xHCI bus deregistered within two seconds before kernel
+   suspend entry. The Egis reader re-enumerated on 1-1 after suspend exit
+   and before the delayed report.
+
+These are checks for the current board and log format. A missing marker
+needs investigation if the bus numbering, driver messages or hooks change.
+Neither sequence measures leakage.
+
+#### Wi-Fi and Bluetooth
+
+Keep the first overnight run unchanged. Compare with both radios blocked
+on the second night and restored on the third. If a repeatable reduction
+appears, isolate Bluetooth first, then Wi-Fi, with the other radio on.
+The two functions share a package but follow different suspend paths.
+
+- Both PCI devices on domain 0004 currently have wake disabled. The L2
+  timeout confirms that the DesignWare host passed the D3cold eligibility
+  check on these sleeps. With wake still disabled at that check, the
+  host should leave `skip_pwrctrl_off` clear. Qualcomm host teardown then
+  calls `pci_pwrctrl_power_off_devices()` despite the timeout. The bound
+  `pci-pwrctrl-pwrseq` driver drops the WLAN target, which should lower
+  GPIO 117 on its last reference. This is a source-based prediction.
+  An awake wake setting cannot prove what was armed at suspend.
+  See `drivers/pci/controller/pci-host-common.c`, the DesignWare
+  `pcie-designware-host.c` and `pcie-qcom.c`, and the
+  [Qualcomm D3cold patch](https://patchew.org/linux/20260429-d3cold-v5-0-89e9735b9df6%40oss.qualcomm.com/20260429-d3cold-v5-5-89e9735b9df6%40oss.qualcomm.com/).
+- Bluetooth on serial0-0 also links to the WCN PMU. In
+  `drivers/bluetooth/hci_qca.c`, ordinary `qca_suspend()` handles
+  in-band sleep. Blocking a configured, running controller goes through
+  `hci_rfkill_set_block()` in `net/bluetooth/hci_core.c`. Its power-off
+  path can call `qca_hci_shutdown()` and release the Bluetooth target on
+  GPIO 116. The logged rfkill state alone cannot confirm the pin level.
+- The fixed GPIO 214 rail `VREG_WCN_3P3` remains always-on in the DT.
+  The local `qcom,qca6390-pmu.yaml` binding requires six WCN7850 inputs
+  (vdd, vddio, vddaon, vdddig, vddrfa1p2 and vddrfa1p8).
+  `drivers/power/sequencing/pwrseq-qcom-wcn.c` also requests vddio1p2.
+  All seven use dummy regulators in this boot's log. The
+  [Book4 Edge v9 DT proposal](https://lkml.iu.edu/hypermail/linux/kernel/2611.2/21333.html)
+  has the same missing inputs and always-on switch. The 15-inch DTS
+  supplies six inputs, but its converter wiring is unverified on this
+  board. A flat radio comparison would leave the fixed supply unresolved.
+
+#### Fingerprint and USB-C
+
+The reader is USB device 1c7a:05a1 on `a200000.usb`. Its PHY at 88e0000
+uses the NXP PTN3222 repeater at I²C 5-004f. The 0x43 node is disabled.
+The pre-sleep unbind in `userspace/standby/book4-resume-check` removes
+DWC3. Follow `dwc3_core_remove()` through `dwc3_core_exit()` and
+`snps_eusb2_hsphy_exit()` to `ptn3222_exit()`. On final PHY exit the
+driver asserts active-low reset on GPIO 184 and releases L13B and L4B.
+The [NXP PTN3222 family data sheet](https://www.nxp.com/docs/en/data-sheet/PTN3222_CUK.pdf#page=5)
+describes the reset polarity. The exact package suffix is unverified.
+The driver's 11 and 55 mA initial loads are regulator requests, not
+observed current. The only enabled DT consumer of each rail is the repeater.
+
+The firmware's `\_SB.USB4` maps to **0x0a200000** in the DSDT. Its D3
+recipe drops L13B and L4B. The similarly named USB3 recipe retains them,
+so match by base address. L3E is shared with both the UFS and PCIe PHYs.
+Leave all UFS safeguards intact. The reader removal and return make
+the repeater a lower priority, though they do not prove rail shutdown.
+
+The two HS-PHY warnings come from **a600000 and a800000**, the external
+USB-C paths. Both were in device role when inspected. In that active
+role the DWC3 core exits the PHYs before the Qualcomm wrapper reads the
+L2 event bit. The QMP combo driver releases common resources only when
+its final user exits. If revisiting USB, check the last PHY reference
+and regulator disable results on a separate short diagnostic sleep.
+
+#### Touchscreen and camera
+
+The live Goodix 27c6:0123 touchscreen at 0-005d has no wakeup attribute
+and is the only declared consumer of `VREG_MISC_3P3`. Its ID has no
+skip-sleep quirk. `i2c_hid_core_suspend()` requests HID sleep and the
+OF driver drops the supply vote. The always-on constraint keeps the rail
+enabled. The DSDT's 0x5d path is `STSP` (SBF3). Its TSPR power resource
+only updates a status variable. The separate TSC1 recipe for GPIOs 48
+and 51 cannot be assigned to this touchscreen from the available evidence.
+
+If radio tests are flat, the touchscreen is a better isolated experiment
+than cutting shared supplies. The old `el2-dt-test.sh nomisc` targets
+GRUB and /dev/sda4. **Do not run it on the current Limine layout.**
+Any future test needs a separate reversible boot entry. Check touch,
+keyboard wake, touchpad and lid resume first. The live touchscreen DT
+specifies neither a reset GPIO nor a post-power-on delay.
+
+The runtime-suspended OV02C10 driver asserts reset and releases its three
+supply votes. L7B and L10B remain always-on, and the four GPIO hogs stay
+outside driver control. The [camera evidence](camera.md) records a
+Windows off sequence lowering 96 before 99. The firmware also lists L10B
+for SAR sensors. Establish the 14-inch wiring before changing these lines,
+and keep the privacy LED independent.
+
 ### Standby and awake draw
 
 The PCIe timeout at LTSSM 0x11 (L0) is nonfatal in
@@ -1730,26 +1836,22 @@ Daily EL2 sleep is ~0.9 W (sleep log, `cxsd` ~100 %). Compared with the
 PEP's per-device recipes (`~/src/book4-acpi/pep-summary.txt`,
 `tools/power/pep-dump.py`) for the rails Linux keeps on:
 
-- `LDO10_B` (1.8 V): the SAR sensors (`\_SB.SAR1`/`SAR2`), switched on in D0
-  and never off: Windows keeps it on too.
+- `LDO10_B` (1.8 V): the SAR sensors (`\_SB.SAR1`/`SAR2`) request it in
+  D0 and have no D3 action in these recipes.
 - `LDO12_B` (1.2 V): the SD card controller (`\_SB.SDC2`), on in D0, off in
   D3. Both SD controllers are disabled in our DT (no slot on the 14").
-- `LDO7_B`: only in the PEP's resource inventory (`PPPP`), no device
-  recipe: Windows does not switch it either.
+- `LDO7_B`: only in the PEP's resource inventory (`PPPP`), no device recipe.
 - `VREG_WCN_3P3` (TLMM GPIO 214) and `VREG_MISC_3P3` (PMIC GPIO 6): no
-  recipe drives either GPIO, so in Modern Standby Windows keeps the Wi-Fi
-  chip and the touchscreen rail powered as well.
+  recipe here drives either GPIO. Other firmware or drivers may control them.
 - What Windows does switch off in D3 is what Linux already does in
   suspend: the Wi-Fi controller's PHY rails and clock buffer (ACPI `PCI4` =
   our `pci@1c08000`, address window `0x7c300000`; ACPI `PCI3` is a
   controller this 14" does not use), every USB controller's PHY rails
   (both bound controllers have `power/wakeup` disabled here), UFS.
 
-So the rail recipes do not explain the gap to the Vivobook S15's ~0.2 W.
-Still open: airplane mode and `el2-nomisc` (touchscreen rail) in normal
-use (both logged), the EC itself, and a Windows battery-standby figure for
-this board (`powercfg /sleepstudy` after an hour lid closed on battery),
-the only real target.
+The recipes alone do not explain the gap to the Vivobook S15's ~0.2 W.
+See the [December follow-up](#board-power-paths-on-the-14-inch-book4)
+for the device mapping and the current test order.
 
 ## Power while awake (23 October)
 

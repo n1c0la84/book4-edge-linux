@@ -134,8 +134,13 @@ keeps working). The sleep log tags each night.
 1. ~~GPIO 49 (`HPDC`) / MODS + HPDC~~: **ruled out (2 Dec)** — overnight run
    (`11 h 25 min`, `99.5%` CXSD/DDR, `1.15 s` resume, zero UFS loss) drew
    `0.77 W` (same as `[el2-sleep]` baseline). Test UKI/hook removed.
-2. Airplane mode before closing the lid.
-3. Touchscreen rail: boot `el2-nomisc`.
+2. Compare untraced battery nights on the daily EL2 boot after the
+   brightness fix, both radios on/off/on. See the [driver and firmware
+   audit](power.md#board-power-paths-on-the-14-inch-book4) for what each
+   test can establish. Isolate Bluetooth and Wi-Fi if the difference repeats.
+3. If radio results are flat, prepare a separate Limine test entry for
+   the touchscreen supply. The old `nomisc` helper targets GRUB on
+   /dev/sda4. Leave it unused on the current layout.
 4. Then from the regulator tree (TODO.md, board power item; 2 Dec
    `regulator_summary` audit): USB-C PHYs ("HS-PHY not in L2" at every
    suspend), the Wi-Fi port ("Timeout waiting for L2 entry"), the PTN3222
@@ -143,8 +148,10 @@ keeps working). The sleep log tags each night.
    `regulator-dummy`), `vreg_l12b_1p2`, camera supplies (`vreg_l7b_2p8`
    `always-on` HPM pins parent `vreg_bob2` active even when idle with 0 users,
    alongside `vreg_l10b_1p8` + 4 permanent `output-high` camera GPIO hogs
-   96/99/221/225), UFS (`vreg_l17b_2p5` / `vreg_l2i_1p2`) and fingerprint
-   (`5-004f`) sleep state, mic bias. `linux-omarchy` carries `dwc3-qcom` and
+   96/99/221/225), UFS (`vreg_l17b_2p5` / `vreg_l2i_1p2`) and mic bias.
+   The fingerprint reader (USB 1-1) uses the PTN3222 repeater at 5-004f.
+   The installed hook already removes its controller across sleep.
+   `linux-omarchy` carries `dwc3-qcom` and
    `qmp-combo` suspend fixes (its 2350-2357, 2374-2376) worth comparing.
 
 ## 3. Omarchy 4.5 and Omarchy's repositories (step 1 towards stock)

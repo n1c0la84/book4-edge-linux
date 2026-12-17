@@ -5,6 +5,10 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**17 December 2026: [suspend power paths on the 14-inch board](power.md#board-power-paths-on-the-14-inch-book4).**
+- Extended the offline log audit. All 30 qualifying daily sleeps had PCIe link return followed by an ath12k firmware log and fingerprint bus removal followed by reader re-enumeration. Kernel teardown should lower WLAN GPIO 117 with PCI wake disabled. Bluetooth in-band sleep differs from rfkill shutdown. The fixed GPIO 214 rail stays always-on in the DT and all seven WCN PMU inputs use dummy regulators.
+- Reproduced the 99 local PEP recipes. ACPI USB4 at 0x0a200000 maps to the fingerprint path with PTN3222 at 5-004f, separate from both USB-C warnings. Do not use the legacy GRUB `nomisc` helper on Limine. No live changes or extra tracing. Keep the untraced radios-on overnight baseline, then compare off/on.
+
 **17 December 2026: [healthy EC trace at 10:01](power.md#ec-interrupt-ordering-on-resume).**
 - Overnight preparation check at 10:11 found both DSPs attached, both radios unblocked and the installed logger matching the repo. No settings changed. The 10:04:52 wake produced its delayed report at 10:06:01 (69 s). Keep the charger disconnected and the lid open until the report arrives, allowing two minutes after waking.
 - Private capture `~/src/book4-acpi/linux-state/ec-resume-20261217-100136-sqdi7z.trace` retained 872/872 events. All 191 bus 4 transfers succeeded. No EC IRQ or bus 5 read, so the race remains untested. CX/DDR 98.2%, CX entries 2, APSS 1. Brightness released and reclaimed. Ignore the short −2.37 W estimate.

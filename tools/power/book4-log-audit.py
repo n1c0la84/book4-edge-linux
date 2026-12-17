@@ -22,6 +22,7 @@ def audit(lines, counts, offsets, delays, sleep_boot=None):
     transition = None
     cdsp_crashed = False
     sleep = None
+    reader_bus_removed = None
     for line in lines:
         if "kernel:" not in line:
             if sleep is None or "book4-sleep[" not in line or "slept " not in line:
@@ -32,12 +33,21 @@ def audit(lines, counts, offsets, delays, sleep_boot=None):
                 cx, ddr = float(match[2]), float(match[3])
                 group = "zero" if cx == ddr == 0 else "high" if min(cx, ddr) >= 90 else "partial"
                 counts[group] += 1
-                for flag in ("cdsp", "ec", "usb0", "usb1", "pcie"):
+                for flag in ("cdsp", "ec", "usb0", "usb1", "pcie", "wifi_restart", "reader_cycle"):
                     counts[group, flag] += sleep.get(flag, False)
             sleep = None
             continue
 
         msg = line.split("kernel:", 1)[1]
+        # The installed fingerprint workaround runs *outside* kernel suspend.
+        # Match only this board's controller and never reuse an old removal.
+        if "xhci-hcd.1.auto: USB bus 1 deregistered" in msg:
+            stamp = STAMP.match(line)
+            reader_bus_removed = float(stamp[1]) if stamp else None
+        elif "usb 1-1: New USB device found, idVendor=1c7a, idProduct=05a1" in msg:
+            reader_bus_removed = None
+            if sleep and sleep["exited"] and sleep["reader_removed"]:
+                sleep["reader_cycle"] = True
         if "crash detected in cdsp" in msg:
             cdsp_crashed = True
             if sleep and not sleep["exited"]:
@@ -45,7 +55,11 @@ def audit(lines, counts, offsets, delays, sleep_boot=None):
         if "PM: suspend entry" in msg:
             transition = None
             counts["entries"] += 1
-            sleep = dict(exited=False, cdsp=cdsp_crashed)
+            stamp = STAMP.match(line)
+            removed = (reader_bus_removed is not None and stamp is not None
+                       and 0 <= float(stamp[1]) - reader_bus_removed <= 2)
+            sleep = dict(exited=False, cdsp=cdsp_crashed, reader_removed=removed)
+            reader_bus_removed = None
         if sleep and not sleep["exited"]:
             if "PM: suspend exit" in msg:
                 sleep["exited"] = True
@@ -58,6 +72,10 @@ def audit(lines, counts, offsets, delays, sleep_boot=None):
                 sleep["usb1"] = True
             elif "1c08000.pcie: Timeout waiting for L2 entry" in msg:
                 sleep["pcie"] = True
+            elif "1c08000.pcie: PCIe Gen." in msg and "link up" in msg:
+                sleep["link_up"] = True
+            elif "ath12k_wifi7_pci 0004:01:00.0: fw_version " in msg and sleep.get("link_up"):
+                sleep["wifi_restart"] = True
 
         if "F_TRANSLATION" in msg:
             fault = FAULT.search(msg)
@@ -111,6 +129,10 @@ def main():
     for group in ("zero", "partial", "high"):
         print(f"{group:10} {counts[group]:6} {counts[group, 'cdsp']:27} {counts[group, 'ec']:7}"
               f" {counts[group, 'usb0']:8} {counts[group, 'usb1']:8} {counts[group, 'pcie']:8}")
+    print("Residency    total  PCIe link then ath12k FW log  Fingerprint bus removed + reader back")
+    for group in ("zero", "partial", "high"):
+        print(f"{group:10} {counts[group]:6} {counts[group, 'wifi_restart']:29}"
+              f" {counts[group, 'reader_cycle']:38}")
 
 
 if __name__ == "__main__":
