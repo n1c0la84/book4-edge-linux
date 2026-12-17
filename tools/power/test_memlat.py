@@ -32,17 +32,31 @@ class MemlatTest(unittest.TestCase):
         self.enterContext(patch.multiple(window, BUSES=buses,
                                          INTERVALS=[p / "polling_interval" for p in buses]))
 
+    def test_validate_interval(self):
+        for good in (0, 10, 100, 1000):
+            self.assertEqual(window.validate_interval(good), good)
+        for bad in (-1, 1, 2, 9, 1001, True, False, "100"):
+            with self.assertRaises(ValueError):
+                window.validate_interval(bad)
+
     def test_partial_write(self):
         write = window.write
 
-        def fail(path, value):
-            write(path, value)
-            if path == window.INTERVALS[1] and value == "100":
-                raise OSError("injected read-back failure")
+        for target in (100, 0):
+            with self.subTest(target=target):
+                def fail(path, value, target=target):
+                    write(path, value)
+                    if path == window.INTERVALS[1] and value == str(target):
+                        raise OSError("injected read-back failure")
 
-        with patch.object(window, "write", fail), self.assertRaises(OSError):
-            with window.slow_polling():
-                self.fail("continued after failure")
+                with patch.object(window, "write", fail), self.assertRaises(OSError):
+                    with window.slow_polling(target):
+                        self.fail("continued after failure")
+                window.check(2)
+
+    def test_slow_polling_zero(self):
+        with window.slow_polling(0):
+            window.check(0)
         window.check(2)
 
     def test_existing_custom_interval(self):
@@ -65,12 +79,15 @@ window.BUSES = [root / p.name for p in window.BUSES]
 window.INTERVALS = [p / "polling_interval" for p in window.BUSES]
 window.GENPD = [root / "genpd"]
 window.DDR_STATS = root / "ddr_stats"
+target = int(sys.argv[3])
 with patch.object(Path, "read_bytes", return_value=b"samsung,galaxy-book4-edge-14"):
-    window.main(quick=True, ddr_stats=sys.argv[2] == "ddr")
+    window.main(quick=True, ddr_stats=sys.argv[2] == "ddr", target_ms=target)
 """
-        for action in ("complete", "ddr", "disconnect", signal.SIGALRM, signal.SIGINT, signal.SIGTERM):
-            with self.subTest(action=action), subprocess.Popen(
-                    [sys.executable, "-B", "-S", "-c", child, self.root, str(action)], text=True,
+        cases = [("complete", 100), ("zero", 0), ("ddr", 100), ("disconnect", 100),
+                 (signal.SIGALRM, 100), (signal.SIGINT, 100), (signal.SIGTERM, 100)]
+        for action, target in cases:
+            with self.subTest(action=action, target=target), subprocess.Popen(
+                    [sys.executable, "-B", "-S", "-c", child, self.root, str(action), str(target)], text=True,
                     cwd=Path(__file__).parent,
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as helper:
                 def endpoints():
@@ -81,8 +98,8 @@ with patch.object(Path, "read_bytes", return_value=b"samsung,galaxy-book4-edge-1
                 self.assertEqual(test.exchange(helper), "A1")
                 endpoints()
                 self.assertEqual(test.exchange(helper, "slow"), "B")
-                window.check(100)
-                if action in ("complete", "ddr"):
+                window.check(target)
+                if action in ("complete", "zero", "ddr"):
                     endpoints()
                     self.assertEqual(test.exchange(helper), "A2")
                     window.check(2)
@@ -91,8 +108,26 @@ with patch.object(Path, "read_bytes", return_value=b"samsung,galaxy-book4-edge-1
                     helper.stdin.close()
                 else:
                     helper.send_signal(action)
-                self.assertEqual(helper.wait(timeout=3) == 0, action in ("complete", "ddr"))
+                self.assertEqual(helper.wait(timeout=3) == 0, action in ("complete", "zero", "ddr"))
                 window.check(2)
+
+    def test_paused_autobrightness(self):
+        with patch.object(test, "autobrightness_active", return_value=True):
+            with self.assertRaisesRegex(ValueError, "pause-autobrightness"):
+                with test.paused_autobrightness(False, quick=False):
+                    self.fail("entered watt run with active auto brightness")
+            with patch.object(test.subprocess, "run") as run, patch.object(test.time, "sleep"):
+                with test.paused_autobrightness(False, quick=True):
+                    pass
+                run.assert_not_called()
+            with patch.object(test.subprocess, "run") as run, patch.object(test.time, "sleep"):
+                with self.assertRaises(RuntimeError):
+                    with test.paused_autobrightness(True, quick=False):
+                        self.assertEqual(run.call_count, 1)
+                        self.assertEqual(run.call_args[0][0][:3], ["systemctl", "--user", "stop"])
+                        raise RuntimeError("aborted run")
+                self.assertEqual(run.call_count, 2)
+                self.assertEqual(run.call_args[0][0][:3], ["systemctl", "--user", "start"])
 
     def test_quick_sequence(self):
         clock = self.enterContext(patch.object(test, "time"))

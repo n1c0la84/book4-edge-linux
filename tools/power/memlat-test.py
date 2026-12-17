@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Compare host memory vote polling at 2/100/2 ms on a quiet Book4 Edge 14."""
+"""Compare host memory vote polling (e.g. 2/100/2 or 2/0/2 ms) on a quiet Book4 Edge 14."""
 import argparse
+from contextlib import contextmanager
 import csv
 import datetime as dt
 import importlib.util
@@ -24,6 +25,50 @@ spec.loader.exec_module(awake)
 POWER = Path("/sys/class/power_supply")
 LOG = Path.home() / ".local/state/book4-drain"
 MINUTES = 5
+AUTOBRIGHTNESS_UNIT = "book4-autobrightness.service"
+
+
+def autobrightness_active():
+    try:
+        res = subprocess.run(
+            ["systemctl", "--user", "is-active", "--quiet", AUTOBRIGHTNESS_UNIT],
+            timeout=5, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode == 0:
+        return True
+    if res.returncode in (3, 4):
+        return False
+    return None
+
+
+@contextmanager
+def paused_autobrightness(pause, quick):
+    if quick:
+        yield
+        return
+    active = autobrightness_active()
+    if active is True and not pause:
+        raise ValueError(
+            f"{AUTOBRIGHTNESS_UNIT} is active and can drift brightness during a watt run; "
+            "stop it first or pass --pause-autobrightness"
+        )
+    stopped = False
+    if active is True and pause:
+        subprocess.run(["systemctl", "--user", "stop", AUTOBRIGHTNESS_UNIT], check=True, timeout=15)
+        stopped = True
+        print(f"Paused {AUTOBRIGHTNESS_UNIT} for fixed-brightness watt run.", flush=True)
+        time.sleep(1)
+    try:
+        yield
+    finally:
+        if stopped:
+            try:
+                subprocess.run(["systemctl", "--user", "start", AUTOBRIGHTNESS_UNIT], check=True, timeout=15)
+                print(f"Restarted {AUTOBRIGHTNESS_UNIT}.", flush=True)
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"WARNING: failed to restart {AUTOBRIGHTNESS_UNIT} ({error}).", file=sys.stderr, flush=True)
 
 
 def conditions():
@@ -185,7 +230,7 @@ def probe_ddr():
     print(ddr_report(first, last))
 
 
-def measure(helper, name, initial, labels, brightness, quick, memory_reports=None):
+def measure(helper, name, initial, labels, brightness, quick, memory_reports=None, target_ms=100):
     if exchange(helper, "slow" if name == "B" else None) != name:
         raise ValueError("unexpected phase")
     if quick:
@@ -194,7 +239,7 @@ def measure(helper, name, initial, labels, brightness, quick, memory_reports=Non
     else:
         start = (int(time.time() + 22) // 60 + 1) * 60
         duration = 60 * MINUTES
-    print(f"{name} verified {100 if name == 'B' else 2} ms, "
+    print(f"{name} verified {target_ms if name == 'B' else 2} ms, "
           f"sampling from {dt.datetime.fromtimestamp(start):%H:%M:%S}", flush=True)
 
     levels = set()
@@ -236,38 +281,42 @@ def measure(helper, name, initial, labels, brightness, quick, memory_reports=Non
     return summarize(first, last, elapsed, labels, watts)
 
 
-def run(initial, labels, quick, ddr_stats):
+def run(initial, labels, quick, ddr_stats, target_ms=100, pause_autobrightness=False):
+    window.validate_interval(target_ms)
     brightness = set()
     memory_reports = [] if ddr_stats else None
-    subprocess.run(["sudo", "-v"], check=True)
-    bus = dbus.SessionBus(private=True)
-    try:
-        service = "org.freedesktop.ScreenSaver"
-        screen = dbus.Interface(bus.get_object(service, "/org/freedesktop/ScreenSaver"), service)
-        screen.Inhibit("Book4 memlat test", "Measure screen-on idle power")
-        command = ["sudo", "-n", "/usr/bin/python3", "-I", "-S", str(Path(window.__file__).resolve())]
-        if quick:
-            command.append("--quick")
-        if ddr_stats:
-            command.append("--ddr-stats")
-        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as helper:
-            try:
-                results = [measure(helper, name, initial, labels, brightness, quick, memory_reports)
-                           for name in ("A1", "B", "A2")]
-            finally:
-                # Close the pipe and let rollback finish before checking sysfs,
-                # even on Ctrl-C (Popen's own interrupt wait is very short).
-                helper.stdin.close()
-                helper.wait(timeout=10)
-        if helper.returncode:
-            raise ValueError(f"helper exited with {helper.returncode}")
-    finally:
-        bus.close()  # Omarchy drops the inhibition when this private connection closes
+    with paused_autobrightness(pause_autobrightness, quick):
+        subprocess.run(["sudo", "-v"], check=True)
+        bus = dbus.SessionBus(private=True)
         try:
-            window.check(2)
-        except (OSError, ValueError) as error:
-            sys.exit(f"WARNING: 2 ms restore unverified ({error}). Reboot before further testing.")
-        print("Verified DDR, LLCC and DDR-QoS back at 2 ms.")
+            service = "org.freedesktop.ScreenSaver"
+            screen = dbus.Interface(bus.get_object(service, "/org/freedesktop/ScreenSaver"), service)
+            screen.Inhibit("Book4 memlat test", "Measure screen-on idle power")
+            command = ["sudo", "-n", "/usr/bin/python3", "-I", "-S", str(Path(window.__file__).resolve()),
+                       "--interval", str(target_ms)]
+            if quick:
+                command.append("--quick")
+            if ddr_stats:
+                command.append("--ddr-stats")
+            with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as helper:
+                try:
+                    results = [measure(helper, name, initial, labels, brightness, quick,
+                                       memory_reports, target_ms=target_ms)
+                               for name in ("A1", "B", "A2")]
+                finally:
+                    # Close the pipe and let rollback finish before checking sysfs,
+                    # even on Ctrl-C (Popen's own interrupt wait is very short).
+                    helper.stdin.close()
+                    helper.wait(timeout=10)
+            if helper.returncode:
+                raise ValueError(f"helper exited with {helper.returncode}")
+        finally:
+            bus.close()  # Omarchy drops the inhibition when this private connection closes
+            try:
+                window.check(2)
+            except (OSError, ValueError) as error:
+                sys.exit(f"WARNING: 2 ms restore unverified ({error}). Reboot before further testing.")
+            print("Verified DDR, LLCC and DDR-QoS back at 2 ms.")
     if len(brightness) != 1:
         print("Brightness varied. Repeat in steady lighting before drawing conclusions.")
         for row in results:
@@ -291,8 +340,14 @@ def main():
                         help="also compare Linux vote transitions and Qualcomm DDR frequency residency")
     parser.add_argument("--probe-ddr", action="store_true",
                         help="read DDR counters twice over 3 s using sudo, without changing polling")
+    parser.add_argument("--interval", type=int, default=100,
+                        help="polling interval in ms for phase B (0 or 10-1000; default 100)")
+    parser.add_argument("--pause-autobrightness", action="store_true",
+                        help="temporarily stop book4-autobrightness.service during a watt run and restart it on exit")
     args = parser.parse_args()
-    if args.probe_ddr and (args.quick or args.check or args.ddr_stats):
+    window.validate_interval(args.interval)
+    if args.probe_ddr and (args.quick or args.check or args.ddr_stats or
+                          args.pause_autobrightness or args.interval != 100):
         parser.error("use --probe-ddr on its own")
     if os.geteuid() == 0:
         parser.error("run as your desktop user, without sudo")
@@ -312,10 +367,14 @@ def main():
     initial = conditions()
     if "mailbox_cpu0" not in awake.snapshot(False)[0]:
         parser.error("CPUCP mailbox unavailable")
-    print(f"2 ms on all three buses, {initial.pop('brightness_pct')}% brightness.")
+    print(f"2 ms on all three buses, phase B target {args.interval} ms, {initial.pop('brightness_pct')}% brightness.")
+    if args.interval == 0:
+        print("Note: 0 ms stops the periodic devfreq worker during B (cur_freq stays live on demand; trans_stat pauses until 2 ms is restored).")
     if args.quick:
         print("Quick test, 5 s settling + 55 s sampling per phase. No watt comparison.")
     else:
+        if args.check and autobrightness_active() is True:
+            print(f"Note: {AUTOBRIGHTNESS_UNIT} is active; stop it or pass --pause-autobrightness for a 19-min watt run.")
         end = int((time.time() - 5) // 60) * 60
         last = log_rows([end], {"status": "Discharging"}, set())
         print(f"Last minute {last[0]} W.")
@@ -326,7 +385,8 @@ def main():
     if not args.check:
         minutes = 3 if args.quick else 19
         print(f"Keep lid open on battery, hands off for ~{minutes} min. Automatic screen lock will be inhibited.")
-        run(initial, labels, args.quick, args.ddr_stats)
+        run(initial, labels, args.quick, args.ddr_stats,
+            target_ms=args.interval, pause_autobrightness=args.pause_autobrightness)
 
 
 if __name__ == "__main__":

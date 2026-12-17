@@ -120,24 +120,34 @@ suspend/resume and teardown.
    after each completed user run.
 2. Check DDR durations with `python3 tools/power/memlat-test.py --probe-ddr`
    from a normal terminal. If they advance, rerun the residency experiment.
-   If they remain stationary, decide whether to test the staged QMP overlay
-   in a separate boot.
-3. Repeat the 19-minute watt test with stable lighting, brightness, browser
-   content and GPU activity. Repeat at least once. Compare per-minute values
-   as well as mean and median. Charge first. Capacity fell to 19% during the
-   latest test.
-4. Check loaded performance at 2 ms and 100 ms, including memory bandwidth,
-   latency, video playback, responsiveness and memory-bound workloads.
-5. Design a kernel solution. Prefer event-driven updates if SCMI can expose
-   them. Otherwise consider adaptive or slower polling with explicit
-   accounting invalidation and resampling. Preserve notifier, trace,
-   statistics and resume behavior. Do not assume disabling polling is safe.
+   If they remain stationary, test the staged QMP overlay
+   (`dts/src/x1e80100-book4-edge-14-ddr-stats.dtso`) in a separate boot
+   after the unmodified overnight baseline. (Upstream `sc8280xp`–`sm8750`
+   DTSIs already carry `qcom,qmp = <&aoss_qmp>` on `sram@c3f0000`.)
+3. Charge above 50% and test `2 / 0 / 2 ms` quickly with
+   `python3 tools/power/memlat-test.py --quick --interval 0`, then repeat
+   the 19-minute watt test at `100 ms` and `0 ms` with
+   `--pause-autobrightness` (or `book4-autobrightness.service` stopped),
+   stable lighting, browser content and GPU activity. Compare per-minute
+   values as well as mean and median.
+4. Check loaded performance at 2 ms, 100 ms and 0 ms, including memory
+   bandwidth, latency, video playback, responsiveness and memory-bound
+   workloads.
+5. Design a kernel solution. Source inspection of `qcom-generic-ext.c` and
+   `qcom_generic.rst` confirms the protocol has only `SET_PARAM`, `GET_PARAM`,
+   `START_ACTIVITY` and `STOP_ACTIVITY` (no event-driven SCMI notifications).
+   With no active passive-governor or DTPM/cooling consumer, prefer making
+   periodic polling opt-in (`polling_ms = 0` by default in
+   `scmi-qcom-memlat-devfreq.c`) plus fixing `devfreq.c` so `polling_ms == 0`
+   skips `devfreq_update_status()` in `trans_stat_show()` and resamples
+   `get_cur_freq()` / resets `stats.last_update` on `0 -> >0` transitions,
+   preserving on-demand `cur_freq`, `trans_stat`, notifiers, traces and resume.
 6. Build and benchmark changes separately with a fallback boot entry.
    Consider a default change only after repeatable power savings and
    acceptable performance. Prefer an upstream-compatible patch.
 
 ## Repository history
 
-Investigation commits are local and unpushed because GitHub DNS could not
-resolve: `bc38336`, `38bf040`, `31f032b`, `8fc2478`, `0310e08`, `5c35543`
-and `c1b85c8`. This handoff is committed separately.
+Investigation commits `bc38336` through `1467a31` and the subsequent
+`--interval` / `--pause-autobrightness` tool update were pushed to
+`origin/main` on 17 December 2026.

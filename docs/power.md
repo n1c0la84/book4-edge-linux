@@ -369,16 +369,23 @@ For a watt comparison, keep conditions stable for a full logger minute
 before launch with the normal `book4-drain` service active, then run
 
 ```sh
-python3 tools/power/memlat-test.py
+python3 tools/power/memlat-test.py --pause-autobrightness
 ```
+
+Without `--pause-autobrightness`, watt runs now refuse to start if
+`book4-autobrightness.service` is active so brightness cannot drift mid-run.
+Pass `--interval 0` (or `10`–`1000`, default `100`) to test stopping the
+periodic devfreq worker during phase B (`2 / 0 / 2 ms`; `cur_freq` stays live on
+demand and `trans_stat` pauses until 2 ms is restored).
 
 With `--check` only read the unprivileged controls, counters and recent
 telemetry. Both modes request sudo and an Omarchy ScreenSaver inhibitor
 bound to a private D-Bus connection. Allow about 19 minutes for the watt test. Each phase
 settles for 22–82 seconds before five full minutes synchronized to the logger.
 A1 uses the existing 2 ms setting. B changes only the three deferrable
-remote devfreq monitoring intervals to 100 ms. A2 starts after restoration
-to 2 ms. Host transition statistics can miss short votes in B.
+remote devfreq monitoring intervals to the `--interval` value (100 ms by default).
+A2 starts after restoration to 2 ms. Host transition statistics can miss short
+votes in B.
 
 The isolated Python helper reads the four genpd tables. It checks the board,
 governors, timers and original values, serializes concurrent runs with flock,

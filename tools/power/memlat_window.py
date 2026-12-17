@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 """Privileged half of memlat-test.py. Only accept fixed synchronization tokens."""
+import argparse
 from contextlib import contextmanager
 import fcntl
 import json
@@ -34,16 +35,23 @@ def write(path, value):
         raise OSError(f"{path} failed read-back for {value} ms")
 
 
+def validate_interval(ms):
+    if isinstance(ms, bool) or not isinstance(ms, int) or (ms != 0 and not 10 <= ms <= 1000):
+        raise ValueError(f"unsupported phase B interval {ms} ms (use 0 or 10-1000)")
+    return ms
+
+
 @contextmanager
-def slow_polling():
+def slow_polling(target_ms=100):
+    validate_interval(target_ms)
     check(2)
     saved = {path: read(path) for path in INTERVALS}
     if set(saved.values()) != {"2"}:
         raise ValueError("polling intervals changed during preflight")
     try:
         for path in INTERVALS:
-            write(path, "100")
-        check(100)
+            write(path, str(target_ms))
+        check(target_ms)
         yield
     finally:
         # Even a failed write may have reached sysfs. Try all three independently.
@@ -94,7 +102,8 @@ def stop(signum, frame):
     raise SystemExit(f"Memlat helper interrupted by signal {signum}")
 
 
-def main(quick=False, ddr_stats=False):
+def main(quick=False, ddr_stats=False, target_ms=100):
+    validate_interval(target_ms)
     for sig in SIGNALS:
         signal.signal(sig, stop)
     if b"samsung,galaxy-book4-edge-14" not in Path(
@@ -106,15 +115,20 @@ def main(quick=False, ddr_stats=False):
         phase("A1", 2, ddr_stats)
         request("slow")
         signal.alarm(90 if quick else 420)
-        with slow_polling():
-            phase("B", 100, ddr_stats)
+        with slow_polling(target_ms):
+            phase("B", target_ms, ddr_stats)
         signal.alarm(450)
         phase("A2", 2, ddr_stats)
         signal.alarm(0)
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--ddr-stats", action="store_true")
+    parser.add_argument("--interval", type=int, default=100)
+    args = parser.parse_args()
     try:
-        main(quick="--quick" in sys.argv[1:], ddr_stats="--ddr-stats" in sys.argv[1:])
+        main(quick=args.quick, ddr_stats=args.ddr_stats, target_ms=args.interval)
     except (OSError, ValueError, RuntimeError) as error:
         sys.exit(f"Memlat helper: {error}")

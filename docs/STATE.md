@@ -7,6 +7,10 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**17 December 2026: added `--interval` (`0` / `10`–`1000` ms) and `--pause-autobrightness` guard to `memlat-test.py`.**
+- Parameterized `tools/power/memlat_window.py` and `tools/power/memlat-test.py` to accept `--interval` (`0` or `10`–`1000` ms, default `100`) so `2 / 0 / 2 ms` can be tested after charging, and added `--pause-autobrightness` (refusing watt runs if `book4-autobrightness.service` is active without it, or temporarily stopping and restoring the service across the run). Verified all 11 fixture tests in `tools/power/test_memlat.py` and 3 tests in `userspace/sensors/test_autobrightness.py`.
+- Cross-checked `~/src/linux-book4`: `qcom-generic-ext.c` / `qcom_generic.rst` have no SCMI notification channel, and `sc8280xp`–`sm8750` DTSIs all carry `qcom,qmp = <&aoss_qmp>` on `sram@c3f0000` (missing only in `hamoa.dtsi`). No live kernel, DT, boot, service or polling-interval changes (`ddr`/`llcc`/`ddr-qos` verified at `2 ms`).
+
 **17 December 2026: repeat quick polling result at 14:42–14:45.**
 - The user completed A/B/A with DDR stats enabled. Linux sampled transitions/s were DDR 20.74/3.80/19.64, LLCC 5.93/1.24/6.71 and DDR-QoS 2.47/0.47/2.53. CPUCP interrupts were 446.23/61.32/428.89 per second. CPU0 retention grew from a 1.54 ms control mean to 3.17 ms; SS1 rose from 30.34% to 45.15%, then returned to 32.86%. All intervals restored to 2 ms.
 - The DDR duration bins stayed unchanged across all three phases, so there is no residency result. This is consistent with the missing QMP link but does not identify why the firmware counter is stationary. Further QMP overlay boot can wait. No power or performance conclusion from this run.
