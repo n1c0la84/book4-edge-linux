@@ -176,8 +176,8 @@ After upgrading the package, restart the running user service with
 `systemctl --user restart book4-autobrightness`. Verify with a normal
 3–5 minute lid sleep on battery, leaving automatic brightness enabled:
 
-    journalctl --user -b -u book4-autobrightness -n 12 -o cat
-    journalctl -b -t book4-sleep -n 1 -o cat
+    journalctl --user -b -u book4-autobrightness -n 12 -o cat --no-pager
+    journalctl -b -t book4-sleep -n 1 -o cat --no-pager
 
 Wait about a minute after opening the lid for the new sleep report.
 Expect a release before suspend and a claim after wake with the same
@@ -186,3 +186,12 @@ or a few CX entries with high CX/DDR residency, and normal periodic
 GLINK activity while awake. The original A/B/A should now have similar
 sleep counts in all three trials. Compare long matched battery sleeps
 before estimating energy savings.
+
+First live check (17 December, r745.375343f-1): the client released at
+09:19:59, s2idle ran 09:20:00–09:23:10, and the same process claimed again
+at 09:23:12 with its −16% offset. Wi-Fi and Bluetooth stayed enabled.
+CX and DDR both reached 98.7% residency, with 2 CX entries in 187.4 s
+of collapse and 1 APSS entry. Awake GLINK activity resumed (5/5 intervals
+near 1 s). The 7.61 W estimate came from just 0.40 Wh over 190 s. Charge
+readings around the test crossed from 97% to 96% and the logger applies
+an estimated awake correction. Exclude this short run from energy comparisons.
