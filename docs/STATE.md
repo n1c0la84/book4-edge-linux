@@ -6,6 +6,7 @@ top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
 **17 December 2026: [healthy EC trace at 10:01](power.md#ec-interrupt-ordering-on-resume).**
+- Overnight preparation check at 10:11 found both DSPs attached, both radios unblocked and the installed logger matching the repo. No settings changed. The 10:04:52 wake produced its delayed report at 10:06:01 (69 s). Keep the charger disconnected and the lid open until the report arrives, allowing two minutes after waking.
 - Private capture `~/src/book4-acpi/linux-state/ec-resume-20261217-100136-sqdi7z.trace` retained 872/872 events. All 191 bus 4 transfers succeeded. No EC IRQ or bus 5 read, so the race remains untested. CX/DDR 98.2%, CX entries 2, APSS 1. Brightness released and reclaimed. Ignore the short −2.37 W estimate.
 - Added `--sleep-boot el2-sleep` to `tools/power/book4-log-audit.py`. On the daily setup, EC −13 occurred in 6/6 zero-residency and 0/24 high-residency sleeps. The healthy 685-minute case with errors was `el2-mods+hpdc`. Five of the six daily failures followed CDSP crashes. No driver change. Next measurement is the normal untraced overnight battery baseline with radios on.
 
