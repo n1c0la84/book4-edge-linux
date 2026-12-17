@@ -5,6 +5,9 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**17 December 2026: awake power from the widget and existing drain logs.**
+- The installed widget reports absolute battery current × voltage. December through 11:41, 3,547 screen-on discharging minutes with CPU, GPU and brightness data had a 6.56 W median. With Wi-Fi up, keyboard light off, brightness 20–32% and CPU below 15% of one core, the screen-on median was 5.29 W (47 min). Seven transitions from two on minutes to three off minutes (same radio and keyboard conditions, 20–32% before blanking, ≤30% of one core in compared minutes) showed a median 2.63 W drop comparing the first two with the last two. Includes display-path and workload changes. No per-component power counters used. No live changes.
+
 **17 December 2026: [suspend power paths on the 14-inch board](power.md#board-power-paths-on-the-14-inch-book4).**
 - Extended the offline log audit. All 30 qualifying daily sleeps had PCIe link return followed by an ath12k firmware log and fingerprint bus removal followed by reader re-enumeration. Kernel teardown should lower WLAN GPIO 117 with PCI wake disabled. Bluetooth in-band sleep differs from rfkill shutdown. The fixed GPIO 214 rail stays always-on in the DT and all seven WCN PMU inputs use dummy regulators.
 - Reproduced the 99 local PEP recipes. ACPI USB4 at 0x0a200000 maps to the fingerprint path with PTN3222 at 5-004f, separate from both USB-C warnings. Do not use the legacy GRUB `nomisc` helper on Limine. No live changes or extra tracing. Keep the untraced radios-on overnight baseline, then compare off/on.
