@@ -9,7 +9,7 @@
 #
 #   cd packages/book4-sensors && makepkg -f
 pkgname=book4-sensors
-pkgver=r733.b13bfef
+pkgver=r745.375343f
 pkgrel=1
 pkgdesc='Galaxy Book4 Edge 14": ambient light sensor through the ADSP and automatic brightness'
 arch=(any)
