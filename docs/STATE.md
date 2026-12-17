@@ -5,8 +5,12 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**17 December 2026: repeat quick polling result at 14:42–14:45.**
+- The user completed A/B/A with DDR stats enabled. Linux sampled transitions/s were DDR 20.74/3.80/19.64, LLCC 5.93/1.24/6.71 and DDR-QoS 2.47/0.47/2.53. CPUCP interrupts were 446.23/61.32/428.89 per second. CPU0 retention grew from a 1.54 ms control mean to 3.17 ms; SS1 rose from 30.34% to 45.15%, then returned to 32.86%. All intervals restored to 2 ms.
+- The DDR duration bins stayed unchanged across all three phases, so there is no residency result. This is consistent with the missing QMP link but does not identify why the firmware counter is stationary. Further QMP overlay boot can wait. No power or performance conclusion from this run.
+
 **17 December 2026: [DDR durations stale on the running DT](power.md#stale-ddr-duration-counters-17-december).**
-- The 14:37:01 quick run stopped after A1. No B phase. All polling intervals verified at 2 ms. The live RPMh stats node lacks `qcom,qmp`, so qcom_stats skips DDR freqsync. Four older captures under `~/src/book4-acpi/linux-state/*/qcom_stats-ddr_stats.txt` have ten frequency bins each and zero duration throughout.
+- The 14:37:01 quick run stopped after A1. No B phase. All polling intervals verified at 2 ms. The live RPMh stats node lacks `qcom,qmp`, so qcom_stats skips DDR freqsync. Four older captures under `~/src/book4-acpi/linux-state/*/qcom_stats-ddr_stats.txt` have ten frequency bins each and zero duration throughout. A later successful A/B/A also found unchanged bins in all phases.
 - Added an experimental, uninstalled `dts/src/x1e80100-book4-edge-14-ddr-stats.dtso`. Offline compilation and application to the local Book4 DTB changed only the stats link to AOSS. Hardware effect unverified. Keep the existing boot configuration for the overnight baseline. After a separate test boot use `python3 tools/power/memlat-test.py --probe-ddr` before comparing residency.
 - Stale or unreadable DDR stats now leave the other measurements usable. Eight tests passed, including a simulated stale A1/B/A2. No live hardware, boot or service changes.
 

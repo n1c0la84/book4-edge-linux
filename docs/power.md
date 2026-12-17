@@ -537,7 +537,8 @@ ticks for comparable coverage. These are shares of reported frequency
 time, not percentages of the entire interval. A similar DDR distribution
 with fewer sampled votes in B would support an observation effect.
 Other clients also vote for DDR. This cannot establish LLCC behavior,
-bandwidth, latency or application performance.
+bandwidth, latency or application performance. The run at 14:42 below
+found no duration changes in any phase.
 
 **Design implication.** Keep CPUCP setup and control unchanged. For a
 future on-demand design, explicitly pause or invalidate statistics across
@@ -554,8 +555,10 @@ The two samples 55 seconds apart had no increase in DDR frequency duration.
 The original tool stopped before B. All three intervals still read 2 ms.
 This says nothing about whether DDR was changing frequency. Four older
 captures in `~/src/book4-acpi/linux-state/*/qcom_stats-ddr_stats.txt`
-each contain ten frequency bins with zero duration. The live run did
-not preserve raw values and could also have seen unchanged nonzero totals.
+each contain ten frequency bins with zero duration. The run at 14:42 repeated A/B/A successfully, with 20.74/3.80/19.64
+DDR sampled transitions per second. All DDR frequency duration bins were
+unchanged across all three phases. The tool correctly retained the Linux
+vote and idle results while suppressing a DDR residency comparison.
 
 The live `/soc@0/sram@c3f0000` node matches `qcom,rpmh-stats` but lacks
 `qcom,qmp`. The AOSS QMP provider is bound at `power-management@c300000`.
@@ -588,6 +591,20 @@ firmware data now produces an explicit unavailable result for that phase.
 Skip the DDR comparison in that case. The Linux vote counts, CPUCP and
 idle results remain separate. Mandatory interval, genpd, timing and
 restoration checks still apply.
+
+#### Repeat quick test with DDR statistics, 17 December
+
+At 14:42 the user completed the quick 2/100/2 ms test. DDR sampled
+transitions per second were 20.74/3.80/19.64, LLCC 5.93/1.24/6.71 and
+DDR-QoS 2.47/0.47/2.53. The CPUCP mailbox delivered 446.23/61.32/428.89
+IRQs/s. CPU0 retention rose from a 1.54 ms control mean to 3.17 ms.
+System SS1 rose from a 30.34% control mean to 45.15%, then returned to
+32.86% in A2. The installed intervals returned to 2 ms.
+
+All DDR duration bins were stationary in A1, B and A2. The QMP device-tree
+omission is a plausible explanation. It is not confirmed as the cause.
+Leave the current default and the stats overlay unchanged until the counter
+can be validated on a separate boot.
 
 #### Repeat the awake sample
 
