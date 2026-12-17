@@ -5,6 +5,9 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**17 December 2026: [Wi-Fi, EC and power audit](power.md#december-17-diagnostic-audit).**
+- Added read-only `tools/power/book4-log-audit.py`. Across 11 saved boots, 64/64 Wi-Fi SMMU faults followed disconnects within 152 ms. The upstream REO flush report is a lead on different hardware. Of 32 qualifying sleep reports, 7 had zero CX/DDR, 6 of those followed a CDSP crash, and all 7 had EC I²C read errors during resume. PCIe and USB-C L2 warnings also occurred in all 25 high-residency reports. No live changes. Next power comparison is matched overnight battery runs with the brightness fix and radios on/off/on.
+
 **17 December 2026: [release the ambient light claim across suspend](sensors.md#suspend-aware-brightness-17-december-2026).**
 - Updated `userspace/sensors/book4-autobrightness` to handle logind sleep signals, release under a bounded delay inhibitor and reclaim on resume. Cancels the ramp and preserves the user's offset. No kernel, DSP or lid policy changes. Offline lifecycle tests passed, including real pipe closure on a failed release. Built `packages/book4-sensors/book4-sensors-r745.375343f-1-any.pkg.tar.xz` from `375343f`. Pacman dry run passed and only the brightness executable changed in the payload. Verified installed executable and local repo version r745.375343f-1. The first battery test (09:20–09:23) gave 2 CX entries, 1 APSS entry and 98.7% CX/DDR residency with auto brightness enabled. Same process released and reclaimed the sensor at −16% offset. No reliable energy saving measured yet.
 

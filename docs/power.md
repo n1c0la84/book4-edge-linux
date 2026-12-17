@@ -1,5 +1,101 @@
 # Power: suspend drain
 
+## December 17 diagnostic audit
+
+Use `python3 tools/power/book4-log-audit.py` for all saved Book4 live logs,
+or pass one or more boot logs as arguments. The tool reads local files only
+and prints counts and timings. It assumes the Book4 interface and PCI address.
+For each Wi-Fi fault it considers the most recent disconnect in the previous
+second and resets the match at suspend boundaries. Reports are delayed, so
+the sleep summary counts only completed, reported sleeps of at least three
+logged minutes. Short attempts, failures without reports and overwritten
+reports are outside this sample. The live logs use monotonic time. Do not
+derive sleep duration from their timestamp differences.
+
+### Failed collapse and EC timing
+
+11 saved boot logs through 17 December 09:20, 32 qualifying reports:
+
+| CX and DDR | Reports | CDSP crash logged earlier in boot or during entry | EC event read -13 | PCIe and both USB-C L2 warnings |
+|---|---:|---:|---:|---:|
+| Both zero | 7 | 6 | 7 | 7 |
+| Both ≥90% | 25 | 0 | 1 | 25 |
+
+Several reports share a boot and failure state. Six of seven zero reports
+came from just three boots with a CDSP crash. The 16 December 13:33 failure
+was the exception. Both DSPs are attached now. Never stop them to test this.
+
+In all eight EC error cases, PCIe link retraining was logged before the
+errors and the resume devices summary followed them. The 685-minute
+99.5% CX sleep on 1 December also showed the errors. Investigate an IRQ
+arriving before runtime PM is available on resume separately from the
+original loss of collapse. In kernel `88130f540f67`, `galaxybook_ec_irq_thread`
+first reads events at 5-0062 (b94000), then falls back to the battery
+interface at 4-0064 (b80000) on failure. GENI reports -EACCES from
+`pm_runtime_get_sync` on both. The EC has no suspend callback and a
+threaded interrupt. The event adapter is separate from the EC's parent.
+Before changing ordering, trace the EC handler and both adapters' PM
+callbacks around resume, including one healthy run. Preserve pending
+events and charger handling.
+
+### Wi-Fi fault correlation
+
+All 64 Wi-Fi SMMU translation faults in those logs followed a connection
+transition by 29.7–151.5 ms. On the current boot:
+
+| Kernel transition | Transitions | With faults | Faults |
+|---|---:|---:|---:|
+| Change to another AP | 80 | 8 | 12 |
+| Reason 7 deauthentication | 124 | 6 | 15 |
+| Local deauthentication | 28 | 2 | 2 |
+
+Only the two local cases immediately preceded system suspend. Neither
+coincided with the zero-CX failure. The 124 reason-7 events were followed
+by authentication to the same AP within one second. 119 came from one AP
+in the same 11-second window of a repeating ten-minute cycle. The other
+five had a different phase on a second AP. Check AP logs for periodic
+station expiry, rekey or steering events before changing network settings.
+Across 79 matching screen-on battery minutes at constant reported brightness,
+mean draw in the event minute minus the average of its two neighbors was
+−0.10 W (SD 0.54 W). This observational comparison shows no clear positive
+wattage penalty and cannot resolve individual short bursts.
+
+The installed kernel includes `b706fb4e580b` and the single-command QoS
+flush in `drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c`. Of 64 logged
+fault addresses, 62 were at 0x100 and two at 0x180 modulo 2048. This
+resembles the [upstream REO cache flush report and review](https://lore-kernel.gnuweeb.org/linux-wireless/265ee3ce-b953-4cef-a34e-c2f51a86ec26%40oss.qualcomm.com/T/)
+on QCN9274. Address alignment alone cannot identify the original allocation
+on this WCN7850. Compare fault counts per connection transition on a
+separate test kernel with a reviewed fix. Keep IOMMU protection enabled.
+Do not unload the live Wi-Fi driver or remove the PCI endpoint.
+
+### Standby and awake draw
+
+The PCIe timeout at LTSSM 0x11 (L0) is nonfatal in
+`dw_pcie_suspend_noirq`. The driver proceeds to stop the link and
+deinitialize the host. Qualcomm then requests interconnect shutdown.
+All five exposed Wi-Fi link ASPM/PCI-PM controls were already enabled.
+Both unattached USB-C controllers were in device role. DWC3 forbids
+runtime PM by default at probe, matching their awake control=on, active
+and zero runtime-suspended milliseconds. During system suspend the Qualcomm
+wrapper tests an L2 event bit, then still disables clocks and requests
+interconnect shutdown. These messages cannot establish residual rail draw.
+The fingerprint controller is separate. Given prior USB resume failures,
+leave runtime policy unchanged during the radio comparison.
+
+The WCN7850 power sequencer has seven dummy input supplies. The DT holds
+VREG_WCN_3P3 enabled on GPIO 214 with no listed regulator consumer. The
+camera was runtime suspended while l7b and l10b remained enabled and the
+DT holds four camera GPIOs high. These are awake observations. No rail
+was switched and no wattage has been assigned to one.
+
+First obtain an overnight battery-only baseline with the brightness fix,
+then a similar night with both radios off, then repeat the baseline.
+Keep boot, peripherals and UFS safeguards fixed. Compare only high-residency
+runs with stable charge status through the first minute after wake. Radio
+blocking tests radio activity but may leave a fixed supply on. The 15-inch
+model's supply mapping is not evidence of the wiring on this 14-inch board.
+
 **Where it stands (26 November 2026; details in [STATE.md](STATE.md) and [TODO.md](TODO.md)).**
 - Daily setup (`linux-book4` `7.3.4`, EL2, CL5 + SS1/DRIPS, CTCU disabled, AOSD
   off): `cxsd`/`ddr` ~98–100 %, **0.70 W** over 3.5–4 h on battery (0.64–1.03 W
