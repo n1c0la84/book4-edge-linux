@@ -5,6 +5,10 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**17 December 2026: three-minute screen-on memory polling test.**
+- Run `python3 tools/power/memlat-test.py --quick` from the desktop on battery. Each 2/100/2 ms phase settles for 5 seconds and samples counters for 55 seconds. B has a 90-second rollback alarm. Use the longer default run to investigate watts if mailbox IRQs fall and idle improves in B.
+- Six fixture tests passed. Both read-only checks passed at 24% brightness. The live attempt stopped at sudo under NoNewPrivs before any writes. All three intervals remain at 2 ms. No physical A/B/A result yet.
+
 **17 December 2026: [awake memory polling comparison](power.md#awake-memory-polling-comparison).**
 - Added `python3 tools/power/memlat-test.py` for a separate screen-on battery run now, before the overnight series. Three five-minute measurements at 2/100/2 ms with the existing drain logger, CPUCP, retention, CL5, SS1 and GPU counters. Only the host DDR, LLCC and DDR-QoS monitoring intervals change temporarily.
 - Read-only preflight passed at 2 ms on all three buses. Brightness moved from 26 to 27% during preparation, so the test withholds watt comparisons on brightness drift. Five fixture tests passed including interrupted rollback. This session has NoNewPrivs and no session bus access. Live writes, screen inhibition and power effect remain untested. Run from a normal terminal, then verify the 2 ms restore before any overnight baseline.

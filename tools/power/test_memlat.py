@@ -63,7 +63,7 @@ window.BUSES = [root / p.name for p in window.BUSES]
 window.INTERVALS = [p / "polling_interval" for p in window.BUSES]
 window.GENPD = [root / "genpd"]
 with patch.object(Path, "read_bytes", return_value=b"samsung,galaxy-book4-edge-14"):
-    window.main()
+    window.main(quick=True)
 """
         for action in ("complete", "disconnect", signal.SIGALRM, signal.SIGINT, signal.SIGTERM):
             with self.subTest(action=action), subprocess.Popen(
@@ -90,6 +90,31 @@ with patch.object(Path, "read_bytes", return_value=b"samsung,galaxy-book4-edge-1
                 self.assertEqual(helper.wait(timeout=3) == 0, action == "complete")
                 window.check(2)
 
+    def test_quick_sequence(self):
+        clock = self.enterContext(patch.object(test, "time"))
+        now = 1234.0
+
+        def advance(seconds):
+            nonlocal now
+            now += seconds
+
+        clock.sleep.side_effect = advance
+        clock.time.side_effect = clock.monotonic.side_effect = lambda: now
+        clock.clock_gettime.side_effect = lambda _: now
+        self.enterContext(patch.object(test, "conditions", side_effect=lambda: dict(brightness_pct="24")))
+        self.enterContext(patch.object(test, "log_rows", side_effect=AssertionError("unexpected log read")))
+        self.enterContext(patch.object(test.awake, "snapshot", return_value=({}, {})))
+        self.enterContext(patch.object(test.awake, "parse_domains", return_value={}))
+        exchange = self.enterContext(patch.object(test, "exchange", side_effect=[
+            "A1", '"start"', '"end"', "B", '"start"', '"end"', "A2", '"start"', '"end"']))
+        summary = self.enterContext(patch.object(test, "summarize"))
+        for phase in ("A1", "B", "A2"):
+            test.measure(None, phase, {}, {}, set(), quick=True)
+        self.assertEqual(now - 1234, 180)
+        self.assertEqual([call.args[2] for call in summary.call_args_list], [55] * 3)
+        self.assertEqual([call.args[1] for call in exchange.call_args_list],
+                         [None, "start", "end", "slow", "start", "end", None, "start", "end"])
+
     def test_metrics(self):
         labels = {(f"cpu-cluster{i}", "S1"): "CL5" for i in range(3)}
         labels["system", "S0"] = "SS1"
@@ -104,6 +129,7 @@ with patch.object(Path, "read_bytes", return_value=b"samsung,galaxy-book4-edge-1
         self.assertEqual(result["CL5_0"], 60)
         self.assertEqual(result["CL5_ms"], 3)
         self.assertEqual(result["W"], 5.4)
+        self.assertNotIn("W", test.summarize(first, last, 300, labels))
         last[1]["system", "S0"] = (200, 1, 0, 1)
         with self.assertRaises(ValueError):
             test.summarize(first, last, 300, labels, [5] * 5)

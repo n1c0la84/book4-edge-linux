@@ -71,7 +71,7 @@ def log_rows(ends, expected, brightness):
     return [rows[t] for t in ends]
 
 
-def summarize(first, last, elapsed, labels, watts):
+def summarize(first, last, elapsed, labels, watts=None):
     a, d0 = first
     b, d1 = last
     if labels.keys() != d0.keys() or labels.keys() != d1.keys():
@@ -82,10 +82,12 @@ def summarize(first, last, elapsed, labels, watts):
             raise ValueError("counter reset")
         return value
 
-    result = dict(W=statistics.mean(watts), IRQ_s=delta("mailbox_cpu0") / elapsed,
+    result = dict(IRQ_s=delta("mailbox_cpu0") / elapsed,
                   CPU0_ms=delta((0, 1, "time")) / delta((0, 1, "usage")) / 1000,
                   CPU_pct=100 * delta("busy") / delta("all"),
                   GPU_pct=100 * delta("active") / (delta("active") + delta("suspended")))
+    if watts is not None:
+        result["W"] = statistics.mean(watts)
     for key, label in labels.items():
         ms, count, above, slept = (y-x for x, y in zip(d0[key], d1[key]))
         if slept or min(ms, count, above) < 0:
@@ -108,11 +110,15 @@ def exchange(helper, token=None):
     return response.strip()
 
 
-def measure(helper, name, initial, labels, brightness):
+def measure(helper, name, initial, labels, brightness, quick):
     if exchange(helper, "slow" if name == "B" else None) != name:
         raise ValueError("unexpected phase")
-    start = (int(time.time() + 22) // 60 + 1) * 60
-    ends = [start + 60 * i for i in range(1, MINUTES + 1)]
+    if quick:
+        start = time.time() + 5
+        duration = 55
+    else:
+        start = (int(time.time() + 22) // 60 + 1) * 60
+        duration = 60 * MINUTES
     print(f"{name} verified {100 if name == 'B' else 2} ms, "
           f"sampling from {dt.datetime.fromtimestamp(start):%H:%M:%S}", flush=True)
 
@@ -131,19 +137,23 @@ def measure(helper, name, initial, labels, brightness):
     boot = time.clock_gettime(time.CLOCK_BOOTTIME)
     first = endpoint("start", start)
     t0 = time.monotonic()
-    last = endpoint("end", ends[-1])
+    last = endpoint("end", start + duration)
     elapsed = time.monotonic() - t0
-    if (abs(elapsed - 60 * MINUTES) > 2 or
+    if (abs(elapsed - duration) > 2 or
             abs(time.clock_gettime(time.CLOCK_BOOTTIME) - boot - (time.monotonic() - before)) > 0.1):
         raise ValueError("sleep or clock change, discard run")
+    if quick:
+        brightness.update(levels)
+        return summarize(first, last, elapsed, labels)
     time.sleep(5)  # let the logger finish the final minute
+    ends = [start + 60 * i for i in range(1, MINUTES + 1)]
     watts = log_rows(ends, initial, levels)
     brightness.update(levels)
     print(f"{name} brightness % {sorted(levels)}, W per minute:", *watts, flush=True)
     return summarize(first, last, elapsed, labels, watts)
 
 
-def run(initial, labels):
+def run(initial, labels, quick):
     brightness = set()
     subprocess.run(["sudo", "-v"], check=True)
     bus = dbus.SessionBus(private=True)
@@ -152,9 +162,11 @@ def run(initial, labels):
         screen = dbus.Interface(bus.get_object(service, "/org/freedesktop/ScreenSaver"), service)
         screen.Inhibit("Book4 memlat test", "Measure screen-on idle power")
         command = ["sudo", "-n", "/usr/bin/python3", "-I", "-S", str(Path(window.__file__).resolve())]
+        if quick:
+            command.append("--quick")
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as helper:
             try:
-                results = [measure(helper, name, initial, labels, brightness)
+                results = [measure(helper, name, initial, labels, brightness, quick)
                            for name in ("A1", "B", "A2")]
             finally:
                 # Close the pipe and let rollback finish before checking sysfs,
@@ -171,9 +183,9 @@ def run(initial, labels):
             sys.exit(f"WARNING: 2 ms restore unverified ({error}). Reboot before further testing.")
         print("Verified DDR, LLCC and DDR-QoS back at 2 ms.")
     if len(brightness) != 1:
-        print("Brightness varied. Discard the power comparison and repeat in steady lighting.")
+        print("Brightness varied. Repeat in steady lighting before drawing conclusions.")
         for row in results:
-            del row["W"]
+            row.pop("W", None)
     print("GPU_pct is runtime-active. CL5_0/1/2 are percentages. CL5_ms is cluster 0.")
     print("Metric          A1        B       A2    B-mean(A)")
     for key in results[0]:
@@ -185,6 +197,8 @@ def run(initial, labels):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="read-only preflight, no sudo or inhibitor")
+    parser.add_argument("--quick", action="store_true",
+                        help="3 min, 5 s settling and 55 s of counters per phase, no watt comparison")
     args = parser.parse_args()
     if os.geteuid() == 0:
         parser.error("run as your desktop user, without sudo")
@@ -197,13 +211,17 @@ def main():
     initial = conditions()
     if "mailbox_cpu0" not in awake.snapshot(False)[0]:
         parser.error("CPUCP mailbox unavailable")
-    end = int((time.time() - 5) // 60) * 60
-    last = log_rows([end], {"status": "Discharging"}, set())
-    print(f"2 ms on all three buses, {initial['brightness_pct']}% brightness, last minute {last[0]} W.")
+    print(f"2 ms on all three buses, {initial.pop('brightness_pct')}% brightness.")
+    if args.quick:
+        print("Quick test, 5 s settling + 55 s sampling per phase. No watt comparison.")
+    else:
+        end = int((time.time() - 5) // 60) * 60
+        last = log_rows([end], {"status": "Discharging"}, set())
+        print(f"Last minute {last[0]} W.")
     if not args.check:
-        print("Keep lid open on battery, hands off for ~19 min. Automatic screen lock will be inhibited.")
-        initial.pop("brightness_pct")
-        run(initial, labels)
+        minutes = 3 if args.quick else 19
+        print(f"Keep lid open on battery, hands off for ~{minutes} min. Automatic screen lock will be inhibited.")
+        run(initial, labels, args.quick)
 
 
 if __name__ == "__main__":

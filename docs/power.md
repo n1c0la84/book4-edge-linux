@@ -351,17 +351,30 @@ tests.
 
 Run from the desktop as the logged-in user. Start on battery with the lid
 open, lighting steady, a static desktop and no changes to apps or radios.
-Keep these conditions for a full logger minute before launch. The normal
-`book4-drain` service must be active. Stay nearby as automatic screen lock
-is inhibited for the run.
+Stay nearby as automatic screen lock is inhibited for the run.
+
+For a three-minute check of interrupt rate and idle residency, run
+
+```sh
+python3 tools/power/memlat-test.py --quick
+```
+
+Each phase settles for 5 seconds and measures for 55 seconds. This skips
+the battery logger and watt calculation. Compare B with both controls.
+Look for lower CPU0 mailbox IRQ/s, longer CPU0 retention and longer cluster
+0 CL5 entries in B, followed by a return toward A1 in A2. Check CPU and
+GPU activity for workload changes before attributing a difference to polling.
+
+For a watt comparison, keep conditions stable for a full logger minute
+before launch with the normal `book4-drain` service active, then run
 
 ```sh
 python3 tools/power/memlat-test.py
 ```
 
 With `--check` only read the unprivileged controls, counters and recent
-telemetry. The full test requests sudo and an Omarchy ScreenSaver inhibitor
-bound to its private D-Bus connection. Allow about 19 minutes. Each phase
+telemetry. Both modes request sudo and an Omarchy ScreenSaver inhibitor
+bound to a private D-Bus connection. Allow about 19 minutes for the watt test. Each phase
 settles for 22–82 seconds before five full minutes synchronized to the logger.
 A1 uses the existing 2 ms setting. B changes only the three deferrable
 remote devfreq monitoring intervals to 100 ms. A2 starts after restoration
@@ -370,7 +383,7 @@ to 2 ms. Host transition statistics can miss short votes in B.
 The isolated Python helper reads the four genpd tables. It checks the board,
 governors, timers and original values, serializes concurrent runs with flock,
 and verifies each write. It restores all three on leaving B, including partial
-failure, pipe closure, Ctrl-C or a 420-second helper alarm. Forced termination
+failure, pipe closure, Ctrl-C or a helper alarm (90 seconds in quick mode, 420 seconds otherwise). Forced termination
 of the privileged helper itself (SIGKILL) can bypass cleanup. If interrupted
 check all three before any sleep measurement. Reboot if they have not returned
 to 2 ms.
@@ -379,7 +392,7 @@ to 2 ms.
 cat /sys/class/devfreq/{ddr,llcc,ddr-qos}/polling_interval
 ```
 
-The report uses the logger's end timestamps, battery current × voltage and
+The watt report uses the logger's end timestamps, battery current × voltage and
 endpoint counter deltas. Brightness drift suppresses the watt comparison
 while preserving the counter results. Changes in logged Wi-Fi, keyboard
 light, display state or discharge status invalidate the run. Radio blocks and

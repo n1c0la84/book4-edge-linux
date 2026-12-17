@@ -83,7 +83,7 @@ def stop(signum, frame):
     raise SystemExit(f"Memlat helper interrupted by signal {signum}")
 
 
-def main():
+def main(quick=False):
     for sig in SIGNALS:
         signal.signal(sig, stop)
     if b"samsung,galaxy-book4-edge-14" not in Path(
@@ -94,7 +94,7 @@ def main():
         signal.alarm(450)
         phase("A1", 2)
         request("slow")
-        signal.alarm(420)
+        signal.alarm(90 if quick else 420)
         with slow_polling():
             phase("B", 100)
         signal.alarm(450)
@@ -104,6 +104,6 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        main(quick=sys.argv[1:] == ["--quick"])
     except (OSError, ValueError, RuntimeError) as error:
         sys.exit(f"Memlat helper: {error}")
