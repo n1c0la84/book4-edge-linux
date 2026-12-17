@@ -5,9 +5,13 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**17 December 2026: [five-minute polling phases at 14:10–14:27](power.md#five-minute-memory-polling-result-17-december).**
+- The longer desktop run reproduced the quick test. At 100 ms, CPU0 mailbox IRQ/s fell 86.1% versus the two 2 ms controls, CPU0 mean retention reached 3.35 ms and SS1 gained 14.18 percentage points. The script restored 2 ms on DDR, LLCC and DDR-QoS, confirmed separately at 14:27.
+- A1 and B both logged 24% brightness and averaged 5.424 and 5.204 W. The 0.220 W difference is preliminary. GPU runtime-active time also fell. A2 averaged 5.456 W but four of its five brightness readings were 21%. Repeat at stable brightness and comparable GPU activity, then check performance before considering a default change. No settings changed by this analysis.
+
 **17 December 2026: [live memory polling result at 14:03–14:06](power.md#quick-memory-polling-result-17-december).**
 - The user's 2/100/2 ms test at 24% brightness cut CPU0 mailbox IRQ/s from a control mean of 454.56 to 62.00 (−86.4%). Mean CPU0 retention rose from 1.53 to 3.05 ms, cluster 0 CL5 from 2.50 to 6.04 ms per entry and SS1 from 33.01% to 48.42%. The effect reversed in A2. Verified all three intervals at 2 ms again at 14:07.
-- No clean full battery minutes per phase. Next run `python3 tools/power/memlat-test.py` from the desktop to measure watts separately. Keep the 2 ms default pending repeatable energy and performance evidence. No suspend settings changed.
+- No clean full battery minutes per quick phase. The subsequent longer run is recorded above. Keep the 2 ms default pending repeatable energy and performance evidence. No suspend settings changed.
 
 **17 December 2026: three-minute screen-on memory polling test.**
 - Run `python3 tools/power/memlat-test.py --quick` from the desktop on battery. Each 2/100/2 ms phase settles for 5 seconds and samples counters for 55 seconds. B has a 90-second rollback alarm. Use the longer default run to investigate watts if mailbox IRQs fall and idle improves in B.
@@ -15,7 +19,7 @@ boot move from GRUB/Fedora to Limine.
 
 **17 December 2026: [awake memory polling comparison](power.md#awake-memory-polling-comparison).**
 - Added `python3 tools/power/memlat-test.py` for a separate screen-on battery run now, before the overnight series. Three five-minute measurements at 2/100/2 ms with the existing drain logger, CPUCP, retention, CL5, SS1 and GPU counters. Only the host DDR, LLCC and DDR-QoS monitoring intervals change temporarily.
-- Read-only preflight passed at 2 ms on all three buses. Brightness moved from 26 to 27% during preparation, so the test withholds watt comparisons on brightness drift. Five fixture tests passed including interrupted rollback. This session has NoNewPrivs and no session bus access. The short desktop run later verified live writes and restoration. The watt effect remains unmeasured.
+- Read-only preflight passed at 2 ms on all three buses. Brightness moved from 26 to 27% during preparation, so the test withholds watt comparisons on brightness drift. Five fixture tests passed including interrupted rollback. This session has NoNewPrivs and no session bus access. The short desktop run later verified live writes and restoration. The long run above provides a preliminary watt comparison.
 
 **17 December 2026: [quiet screen-on control, 12:06–12:08](power.md#quiet-desktop-control-17-december-12061208).**
 - Matched the user's 120 s domain sample to 5.68 and 5.67 W at 26% brightness. All clusters entered CL5 (61.53%, 51.99%, 54.21%). Cluster 0 averaged 2.44 ms per entry with 92.6% short of target. CPU0 still received 460.7 mailbox IRQ/s. SS1 17.25%, DRIPS correctly reserved for suspend. GPU runtime-active 40.7%, busy 0–1%. No live changes during this sample. Test host readback separately.

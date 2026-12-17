@@ -343,7 +343,7 @@ firmware control from host monitoring. In kernel `88130f540f67`:
   wait for a busy CPU and requeues after the read completes.
 
 The short test below isolates a large interrupt effect in this workload.
-The energy effect remains unmeasured. Keep the firmware algorithm, CPU governor
+The longer run provides a preliminary power estimate. Keep the firmware algorithm, CPU governor
 and display fixed. Do not unload memlat or change polling during suspend
 tests.
 
@@ -432,6 +432,43 @@ No full logger minute fit inside any sampled phase. In particular, the
 minute ending 14:05 crossed into B and the one ending 14:06 included
 restoration. Use the longer aligned run for watts. Check performance and
 the effect of coarser transition accounting before changing any default.
+
+#### Five-minute memory polling result, 17 December
+
+The user ran `python3 tools/power/memlat-test.py` on battery. The three
+five-minute windows began at 14:10, 14:16 and 14:22 local time. Each
+logger row describes the minute ending at its timestamp. The 15 rows
+in `~/.local/state/book4-drain/drain-2026-12.csv` all show discharge,
+screen on, keyboard backlight off and Wi-Fi up. The script verified
+restoration and a separate read at 14:27 confirmed 2 ms on all three buses.
+
+| Metric | A1 2 ms | B 100 ms | A2 2 ms |
+|---|---:|---:|---:|
+| Mean battery power (W) | 5.424 | 5.204 | 5.456 |
+| Brightness at minute ends (%) | 24 × 5 | 24 × 5 | 24, 21, 21, 21, 21 |
+| CPU0 mailbox IRQ/s | 446.12 | 60.69 | 429.33 |
+| CPU0 mean retention (ms) | 1.52 | 3.35 | 1.63 |
+| CPU busy across 12 cores (%) | 1.38 | 1.13 | 1.39 |
+| GPU runtime-active (%) | 11.68 | 7.85 | 7.37 |
+| Cluster 0 CL5 (%) | 74.55 | 78.04 | 75.11 |
+| Cluster 0 mean CL5 entry (ms) | 2.47 | 6.61 | 2.78 |
+| Cluster 1 CL5 (%) | 66.85 | 74.57 | 68.20 |
+| Cluster 2 CL5 (%) | 69.35 | 76.34 | 69.44 |
+| System SS1 (%) | 33.09 | 48.12 | 34.79 |
+
+B reduced CPU0 mailbox IRQ/s by 86.1% against the two controls, close to
+the quick run's 86.4%. Mean CPU0 retention more than doubled and SS1 rose
+14.18 percentage points. Both reversed in A2 even as GPU runtime-active
+time remained close to B. The three monitors changed together.
+
+At the same logged brightness, B averaged 0.220 W (4.1%) below A1.
+The difference between their minute medians was 0.14 W. These are
+descriptive comparisons from one run. GPU runtime-active time also fell
+from A1 to B. The first lower brightness reading was at 14:24, so only
+the first A2 minute ended at 24%. The exact time of the change is unknown.
+The script correctly withheld the combined watt comparison. Repeat with
+steady lighting and similar desktop activity before attributing a watt
+saving to polling. Test performance and transition reporting separately.
 
 #### Repeat the awake sample
 
