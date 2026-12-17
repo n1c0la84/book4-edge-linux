@@ -342,8 +342,8 @@ firmware control from host monitoring. In kernel `88130f540f67`:
   The 2 ms setting alone cannot predict the total. Deferrable work can
   wait for a busy CPU and requeues after the read completes.
 
-The reads generate traffic. Their contribution to the sustained interrupt
-rate and energy use is unknown. Keep the firmware algorithm, CPU governor
+The short test below isolates a large interrupt effect in this workload.
+The energy effect remains unmeasured. Keep the firmware algorithm, CPU governor
 and display fixed. Do not unload memlat or change polling during suspend
 tests.
 
@@ -401,6 +401,37 @@ can escape detection. Discard visibly disturbed runs. Compare B with both
 controls and their spread. A negative watt difference means lower measured
 draw in B. Repeat and check performance before considering a default change.
 Run `python3 -B tools/power/test_memlat.py` for unprivileged fixture tests.
+
+#### Quick memory polling result, 17 December
+
+The user ran `memlat-test.py --quick` on battery at 24% brightness.
+The 55-second windows started at 14:03:52, 14:04:53 and 14:05:53.
+The script verified 2 ms on restoration. A separate read at 14:07
+confirmed 2 ms for DDR, LLCC and DDR-QoS.
+
+| Metric | A1 2 ms | B 100 ms | A2 2 ms |
+|---|---:|---:|---:|
+| CPU0 mailbox IRQ/s | 440.56 | 62.00 | 468.56 |
+| CPU0 mean retention (ms) | 1.47 | 3.05 | 1.59 |
+| CPU busy across 12 cores (%) | 1.42 | 1.18 | 1.40 |
+| GPU runtime-active (%) | 11.45 | 11.53 | 11.31 |
+| Cluster 0 CL5 (%) | 74.38 | 77.40 | 74.37 |
+| Cluster 0 mean CL5 entry (ms) | 2.43 | 6.04 | 2.57 |
+| Cluster 1 CL5 (%) | 68.61 | 73.14 | 67.15 |
+| Cluster 2 CL5 (%) | 67.46 | 75.31 | 67.92 |
+| System SS1 (%) | 33.01 | 48.42 | 33.01 |
+
+Compared with the mean of the controls, B removed 392.56 mailbox IRQ/s
+(86.4%), nearly doubled CPU0's mean retention interval and added 15.41
+percentage points of SS1. All three clusters spent more time in CL5.
+The reversal in A2 and similar GPU activity support a polling effect.
+This one run tests the three monitors together. Interrupts cannot be
+converted directly into wakeups or energy savings.
+
+No full logger minute fit inside any sampled phase. In particular, the
+minute ending 14:05 crossed into B and the one ending 14:06 included
+restoration. Use the longer aligned run for watts. Check performance and
+the effect of coarser transition accounting before changing any default.
 
 #### Repeat the awake sample
 
