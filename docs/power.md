@@ -259,6 +259,83 @@ Windows off sequence lowering 96 before 99. The firmware also lists L10B
 for SAR sensors. Establish the 14-inch wiring before changing these lines,
 and keep the privacy LED independent.
 
+### Awake CPU and mailbox activity
+
+On 17 December, three consecutive one-minute samples were aligned to
+`book4-drain` from 11:52 to 11:55. All had the display on at 26%, keyboard
+light off, Wi-Fi up and the battery discharging. These are active-use
+samples. They cannot establish the cause of the 5–7 W light-use baseline.
+
+| Minute ending | Battery W | CPU busy, all cores | Chrome scope, one core | GPU busy | GPU runtime-active | CPUCP IRQ/s | Context switches/s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 11:53 | 8.32 | 5.79% | 28.18% | 6% | 100% | 1170 | 11669 |
+| 11:54 | 9.18 | 5.80% | 28.06% | 6% | 100% | 1152 | 11944 |
+| 11:55 | 8.35 | 5.51% | 22.06% | 6% | 91.4% | 1081 | 10633 |
+
+CPU time came from /proc/stat and cgroup v2 cpu.stat deltas. The Hyprland
+session service used 11–14% of one core. The brightness service used about
+0.08% of one core. A service can contain child processes. Neither CPU
+time nor interrupt rates assign watts to a program. GPU runtime-active
+time includes idle time before autosuspend (66 ms delay here).
+
+Per-core retention averaged 83–85% across cores 0–3, 75–77% on 4–7
+and 82–84% on 8–11. The first group averaged 0.95–1.21 ms per retention
+entry and about 70–75% of its entries fell short of the 600 µs target.
+These are per-core counters. They cannot establish CL4 or CL5 residency.
+The live DT defines both states on all three clusters.
+
+The 11:56–11:57 follow-up separated the first four cores. All 1,253
+mailbox interrupts/s went to CPU0. Its retention entries averaged 360 µs,
+with 86.85% below target. Cores 1–3 averaged 2,634–2,844 µs, with
+33.79–34.75% below target. Other interrupts also run on CPU0. This makes
+CPU0 a useful comparison point without attributing every exit to CPUCP.
+
+#### Memory frequency monitoring
+
+The CPUCP interrupt (134 this boot) services SCMI on CPU0. The installed
+Hamoa driver configures a 4 ms firmware sample period. Linux separately
+tracks the resulting votes using three deferrable 2 ms devfreq timers.
+The [Qualcomm driver description](https://lkml.iu.edu/hypermail/linux/kernel/2607.3/00226.html)
+and local patches 0034–0035 in `tools/kernel/sleep-backport/` distinguish
+firmware control from host monitoring. In kernel `88130f540f67`:
+
+- `drivers/devfreq/governor_remote.c` starts the monitor. The
+  `TRACK_REMOTE` path in `devfreq.c` updates statistics and notifiers
+  without setting the hardware frequency.
+- In `scmi-qcom-memlat-devfreq.c`, each `get_cur_freq` loops over
+  four DDR, three LLCC or three DDR-QoS monitors, issuing one SCMI
+  GET_PARAM per monitor. The three workers need not run together.
+- Two separate checks of 15 reads per bus and attribute found median
+  mailbox IRQ deltas of 4/3/3 around `cur_freq` and 0/0/0 around
+  `polling_interval`. Other clients can interrupt in the same window.
+  The 2 ms setting alone cannot predict the total. Deferrable work can
+  wait for a busy CPU and requeues after the read completes.
+
+The reads generate traffic. Their contribution to the sustained interrupt
+rate and energy use is unknown. A future controlled comparison could slow
+only host readback, keeping the firmware algorithm, CPU governor and display
+fixed. Compare IRQ rate, residency, performance and battery watts over
+matched runs with a restored baseline. Do not unload memlat or change
+polling during the overnight series.
+
+#### Repeat the awake sample
+
+From a normal terminal, leave the screen on and the desktop untouched:
+
+```sh
+python3 tools/power/awake-idle.py --domains --seconds 120
+```
+
+Only the four genpd `idle_states` files require sudo. Without `--domains`
+the sample is unprivileged. The tool takes two snapshots and rejects
+sleep across the interval. It does not change policy or enable tracing.
+The `above` counter counts entries shorter than the kernel's target.
+Voluntary context switches show blocking activity of threads visible at
+both endpoints. They cannot identify which task woke a CPU from idle.
+Compare with full overlapping minutes in `~/.local/state/book4-drain/`.
+Use `--probe-memlat` separately to reproduce the short read experiment.
+It intentionally generates mailbox traffic.
+
 ### Standby and awake draw
 
 The PCIe timeout at LTSSM 0x11 (L0) is nonfatal in

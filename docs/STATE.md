@@ -5,6 +5,10 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**17 December 2026: [awake CPU and mailbox samples](power.md#awake-cpu-and-mailbox-activity).**
+- Added `tools/power/awake-idle.py`. Three active screen-on minutes drew 8.32–9.18 W. Chrome led app CPU, GPU runtime-active 91–100%. Follow-up found CPU0 receiving 1,253 CPUCP IRQ/s and averaging 360 µs per retention entry versus 2.63–2.84 ms on cores 1–3. Two independent read checks gave 4/3/3 median mailbox IRQs for DDR/LLCC/DDR-QoS frequency versus zero for controls. The energy effect of 2 ms devfreq monitoring is unknown.
+- No trace, governor, polling or installed changes. For a quiet desktop sample use `python3 tools/power/awake-idle.py --domains --seconds 120` in a normal terminal. This session cannot see privileged genpd counters or desktop threads. Keep tonight's overnight run unmodified.
+
 **17 December 2026: awake power from the widget and existing drain logs.**
 - The installed widget reports absolute battery current × voltage. December through 11:41, 3,547 screen-on discharging minutes with CPU, GPU and brightness data had a 6.56 W median. With Wi-Fi up, keyboard light off, brightness 20–32% and CPU below 15% of one core, the screen-on median was 5.29 W (47 min). Seven transitions from two on minutes to three off minutes (same radio and keyboard conditions, 20–32% before blanking, ≤30% of one core in compared minutes) showed a median 2.63 W drop comparing the first two with the last two. Includes display-path and workload changes. No per-component power counters used. No live changes.
 
