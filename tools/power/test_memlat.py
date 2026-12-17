@@ -2,6 +2,7 @@
 """Unprivileged tests with temporary devfreq and genpd files."""
 import datetime as dt
 import importlib.util
+import json
 from pathlib import Path
 import signal
 import subprocess
@@ -53,6 +54,7 @@ class MemlatTest(unittest.TestCase):
     def test_helper(self):
         # Redirect all hardware paths, including the board check, in a child.
         (self.root / "genpd").write_text("mock")
+        (self.root / "ddr_stats").write_text("firmware")
         child = """
 import sys
 from pathlib import Path
@@ -62,23 +64,25 @@ root = Path(sys.argv[1])
 window.BUSES = [root / p.name for p in window.BUSES]
 window.INTERVALS = [p / "polling_interval" for p in window.BUSES]
 window.GENPD = [root / "genpd"]
+window.DDR_STATS = root / "ddr_stats"
 with patch.object(Path, "read_bytes", return_value=b"samsung,galaxy-book4-edge-14"):
-    window.main(quick=True)
+    window.main(quick=True, ddr_stats=sys.argv[2] == "ddr")
 """
-        for action in ("complete", "disconnect", signal.SIGALRM, signal.SIGINT, signal.SIGTERM):
+        for action in ("complete", "ddr", "disconnect", signal.SIGALRM, signal.SIGINT, signal.SIGTERM):
             with self.subTest(action=action), subprocess.Popen(
-                    [sys.executable, "-B", "-S", "-c", child, self.root], text=True,
+                    [sys.executable, "-B", "-S", "-c", child, self.root, str(action)], text=True,
                     cwd=Path(__file__).parent,
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as helper:
                 def endpoints():
                     for token in ("start", "end"):
-                        self.assertEqual(test.exchange(helper, token), '"mock"')
+                        expected = ["mock", "firmware"] if action == "ddr" else "mock"
+                        self.assertEqual(json.loads(test.exchange(helper, token)), expected)
 
                 self.assertEqual(test.exchange(helper), "A1")
                 endpoints()
                 self.assertEqual(test.exchange(helper, "slow"), "B")
                 window.check(100)
-                if action == "complete":
+                if action in ("complete", "ddr"):
                     endpoints()
                     self.assertEqual(test.exchange(helper), "A2")
                     window.check(2)
@@ -87,7 +91,7 @@ with patch.object(Path, "read_bytes", return_value=b"samsung,galaxy-book4-edge-1
                     helper.stdin.close()
                 else:
                     helper.send_signal(action)
-                self.assertEqual(helper.wait(timeout=3) == 0, action == "complete")
+                self.assertEqual(helper.wait(timeout=3) == 0, action in ("complete", "ddr"))
                 window.check(2)
 
     def test_quick_sequence(self):
@@ -114,6 +118,35 @@ with patch.object(Path, "read_bytes", return_value=b"samsung,galaxy-book4-edge-1
         self.assertEqual([call.args[2] for call in summary.call_args_list], [55] * 3)
         self.assertEqual([call.args[1] for call in exchange.call_args_list],
                          [None, "start", "end", "slow", "start", "end", None, "start", "end"])
+
+        row = "DDR Freq 200Mhz: CP IDX:0 count:2 Duration (ticks):"
+        exchange.side_effect = ["B", json.dumps(["start", row + "12"]), json.dumps(["end", row + "24"])]
+        reports = []
+        with patch.object(test, "vote_counts", side_effect=[{"ddr": 1}, {"ddr": 111}]):
+            test.measure(None, "B", {}, {}, set(), quick=True, memory_reports=reports)
+        self.assertIn("ddr 2.00", reports[0])
+        self.assertIn("200/0 100.0%", reports[0])
+
+    def test_memory_report(self):
+        for bus in window.BUSES:
+            (bus / "trans_stat").write_text("From : To\nTotal transition : 25\n")
+        votes = test.vote_counts()
+        self.assertEqual(votes, {"ddr": 25, "llcc": 25, "ddr-qos": 25})
+        raw = ("DDR LPM Stat Name:0xd4\tcount:1\tDuration (ticks):500\n"
+               "DDR Freq 200Mhz:\tCP IDX:0\tcount:2\tDuration (ticks):50\n")
+        ticks = test.ddr_ticks(raw)
+        self.assertEqual(ticks, {(200, 0): 50})
+        after = test.ddr_ticks(raw.replace("ticks):50\n", "ticks):125\n") +
+                               "DDR Freq 547Mhz:\tCP IDX:1\tcount:1\tDuration (ticks):25\n")
+        report = test.memory_report((votes, ticks), (dict(votes, ddr=45), after), 10)
+        self.assertIn("ddr 2.00", report)
+        self.assertIn("200/0 75.0% 547/1 25.0%", report)
+        for bad in (raw + raw, "unsupported", ""):
+            with self.assertRaises(ValueError):
+                test.ddr_ticks(bad)
+        for bad in ({}, ticks, {(200, 0): 12}):
+            with self.assertRaises(ValueError):
+                test.memory_report((votes, ticks), (votes, bad), 10)
 
     def test_metrics(self):
         labels = {(f"cpu-cluster{i}", "S1"): "CL5" for i in range(3)}

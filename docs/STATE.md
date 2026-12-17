@@ -5,6 +5,10 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**17 December 2026: [memory polling consumers and independent DDR counters](power.md#who-consumes-memory-polling-on-this-book4).**
+- On 7.3.4-book4 the firmware votes autonomously after driver setup. Found no active passive-governor dependency or memory cooling device. A zero interval would leave misleading transition accounting. Keep 2 ms as the installed default during testing and preserve firmware setup and the 4 ms CPUCP timer.
+- At 14:32 the three host counters recorded 1,036/701/217 transitions in 30 s at 2 ms. Added `python3 tools/power/memlat-test.py --quick --ddr-stats` to compare sampled vote rates with independent DDR frequency durations during the existing 2/100/2 ms test. Seven fixture tests and unprivileged preflight passed. Live debugfs access needs a normal terminal. No interval, kernel or service changes during this investigation.
+
 **17 December 2026: [five-minute polling phases at 14:10–14:27](power.md#five-minute-memory-polling-result-17-december).**
 - The longer desktop run reproduced the quick test. At 100 ms, CPU0 mailbox IRQ/s fell 86.1% versus the two 2 ms controls, CPU0 mean retention reached 3.35 ms and SS1 gained 14.18 percentage points. The script restored 2 ms on DDR, LLCC and DDR-QoS, confirmed separately at 14:27.
 - A1 and B both logged 24% brightness and averaged 5.424 and 5.204 W. The 0.220 W difference is preliminary. GPU runtime-active time also fell. A2 averaged 5.456 W but four of its five brightness readings were 21%. Repeat at stable brightness and comparable GPU activity, then check performance before considering a default change. No settings changed by this analysis.

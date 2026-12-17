@@ -470,6 +470,83 @@ The script correctly withheld the combined watt comparison. Repeat with
 steady lighting and similar desktop activity before attributing a watt
 saving to polling. Test performance and transition reporting separately.
 
+#### Who consumes memory polling on this Book4?
+
+17 December, running 7.3.4-book4, local Linux tree `88130f540f67`.
+The installed build config matches the local config byte for byte.
+`CONFIG_HZ=1000`. Both the remote governor and SCMI memlat are loaded
+modules. The source paths below refer to that tree and the Book4 backports.
+
+- **Scaling.** In `drivers/devfreq/scmi-qcom-memlat-devfreq.c`,
+  `scmi_qcom_memlat_configure_events()` configures and starts CPUCP before
+  registering the three devfreq devices. The host samples the maximum
+  reported monitor vote per bus. DDR-QoS uses synthetic keys 1 and 100.
+  The driver removal path sends STOP_TIMER. Keep the driver loaded.
+  [Qualcomm's explanation](https://lists.infradead.org/pipermail/linux-arm-kernel/2026-July/1150721.html)
+  and the [RFC driver](https://lists.openwall.net/linux-kernel/2026/07/24/467)
+  agree with the installed implementation.
+- **Consumers.** In this tree the sole in-tree transition-notifier registrant
+  outside devfreq core is `drivers/devfreq/governor_passive.c`. All five
+  live devfreq instances use either remote (three memory buses) or
+  simple_ondemand (GPU and UFS). The passive module is absent. The only
+  devfreq cooling device is the GPU. DTPM is compiled in but its devfreq
+  lookup requires an OF node. These three faux parents have none and
+  `/sys/class/powercap` is empty. The local drain logger and desktop
+  hardware probe showed no dependency on these memory transition tables.
+  This does not exclude external clients, trace subscribers or modules.
+- **Accounting.** `governor_remote.c` reads votes. The TRACK_REMOTE branch
+  in `drivers/devfreq/devfreq.c` sends transition notifications and updates
+  tracing, `previous_freq` and sampled time in state. `cur_freq_show()`
+  can request a fresh vote without a periodic worker. `target_freq` returns
+  EINVAL as expected. The debugfs devfreq summary reads the cached value.
+  The installed Qualcomm protocol exposes no memlat change notification
+  or history stream that would recover missed transitions.
+- **Zero interval.** `devfreq_update_interval()` cancels the delayed work
+  at zero without setting `stop_polling`. A later `trans_stat_show()`,
+  suspend or first resumed update can therefore credit the unobserved
+  gap to the old vote. A fresh `cur_freq` read does not fix that history.
+  A nonzero interval starts the worker again. System resume also has
+  a one-shot frequency read. This is a source finding. Zero was not tried.
+
+From 14:32:41 to 14:33:11, two endpoint reads of `trans_stat` at the
+stock interval counted 1,036 DDR, 701 LLCC and 217 DDR-QoS changes
+(34.53, 23.37 and 7.23 per second). This was a separate active desktop
+sample, not a power baseline. At 100 ms the periodic path has only about
+ten observations per second per bus. Even the 2 ms deferrable worker can
+run late. These statistics describe sampled CPUCP requests and cannot
+reconstruct every physical DDR clock change.
+
+**Independent check.** On battery with a static screen, run
+
+```sh
+python3 tools/power/memlat-test.py --quick --ddr-stats
+```
+
+This retains the existing three-minute 2/100/2 ms sequence and rollback.
+Each endpoint adds three `trans_stat` reads and one privileged read of
+`/sys/kernel/debug/qcom_stats/ddr_stats`. No `cur_freq` loop is needed.
+`--check` only checks the unprivileged inputs. The first live A1 snapshot
+checks the debugfs file before B. The RPMh stats driver is bound at
+`c3f0000.sram`. `drivers/soc/qcom/qcom_stats.c` creates the file only
+when the DDR signature matches and can send a frequency sync request
+on platforms with QMP. The live stats node has no `qcom,qmp` property.
+
+The report divides each MHz/clock-plan duration delta by the sum of
+frequency duration deltas, excluding low-power rows. Inspect the total
+ticks for comparable coverage. These are shares of reported frequency
+time, not percentages of the entire interval. A similar DDR distribution
+with fewer sampled votes in B would support an observation effect.
+Other clients also vote for DDR. This cannot establish LLCC behavior,
+bandwidth, latency or application performance.
+
+**Design implication.** Keep CPUCP setup and control unchanged. For a
+future on-demand design, explicitly pause or invalidate statistics across
+unobserved gaps, resample before restarting accounting, preserve active
+notifier and trace consumers, and test suspend/resume and teardown.
+Until then the existing 100 ms setting is a reversible experiment with
+lower time resolution. Check repeatable fixed-brightness power savings
+and loaded performance before selecting a default.
+
 #### Repeat the awake sample
 
 From a normal terminal, leave the screen on and the desktop untouched:

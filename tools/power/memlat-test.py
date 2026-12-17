@@ -9,6 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import statistics
 import subprocess
 import sys
@@ -110,7 +111,55 @@ def exchange(helper, token=None):
     return response.strip()
 
 
-def measure(helper, name, initial, labels, brightness, quick):
+def vote_counts():
+    # trans_stat uses the cached vote. Reading cur_freq here would add SCMI calls.
+    counts = {}
+    for bus in window.BUSES:
+        table = (bus / "trans_stat").read_text()
+        match = re.search(r"^Total transition : (\d+)$", table, re.MULTILINE)
+        if not match:
+            raise ValueError(f"{bus.name} transition count unavailable")
+        counts[bus.name] = int(match[1])
+    return counts
+
+
+def ddr_ticks(raw):
+    # qcom_stats omits frequency bins until the first visit. Keep clock plan
+    # indices as part of the key, and exclude separate low-power-mode rows.
+    ticks = {}
+    for line in raw.splitlines():
+        if line.startswith("DDR LPM Stat"):
+            continue
+        match = re.fullmatch(r"DDR Freq (\d+)Mhz:\s+CP IDX:(\d+)\s+count:\d+\s+Duration \(ticks\):(\d+)", line)
+        if not match:
+            raise ValueError("unexpected qcom_stats DDR format")
+        mhz, index, duration = map(int, match.groups())
+        if (mhz, index) in ticks:
+            raise ValueError("duplicate DDR frequency bin")
+        ticks[mhz, index] = duration
+    if not ticks:
+        raise ValueError("no DDR frequency bins in qcom_stats")
+    return ticks
+
+
+def memory_report(before, after, elapsed):
+    votes0, ticks0 = before
+    votes1, ticks1 = after
+    if not ticks0.keys() <= ticks1.keys() or votes0.keys() != votes1.keys():
+        raise ValueError("missing memory counters")
+    changes = {bus: votes1[bus] - n for bus, n in votes0.items()}
+    bins = {key: n - ticks0.get(key, 0) for key, n in ticks1.items()}
+    if min(changes.values()) < 0 or min(bins.values()) < 0:
+        raise ValueError("memory counter reset")
+    total = sum(bins.values())
+    if not total:
+        raise ValueError("DDR duration counters did not advance")
+    rates = " ".join(f"{bus} {count / elapsed:.2f}" for bus, count in changes.items())
+    shares = " ".join(f"{mhz}/{idx} {100 * n / total:.1f}%" for (mhz, idx), n in sorted(bins.items()) if n)
+    return f"Linux vote transitions/s: {rates}\nDDR frequency ticks ({total}), MHz/plan: {shares}"
+
+
+def measure(helper, name, initial, labels, brightness, quick, memory_reports=None):
     if exchange(helper, "slow" if name == "B" else None) != name:
         raise ValueError("unexpected phase")
     if quick:
@@ -123,6 +172,7 @@ def measure(helper, name, initial, labels, brightness, quick):
           f"sampling from {dt.datetime.fromtimestamp(start):%H:%M:%S}", flush=True)
 
     levels = set()
+    memory = []
 
     def endpoint(token, target):
         time.sleep(max(0, target - time.time()))
@@ -131,7 +181,12 @@ def measure(helper, name, initial, labels, brightness, quick):
         if abs(time.time() - target) > 2 or current != initial:
             raise ValueError("missed boundary or changed conditions, discard run")
         counters, _ = awake.snapshot(False)
-        return counters, awake.parse_domains(json.loads(exchange(helper, token)))
+        votes = vote_counts() if memory_reports is not None else None
+        raw = json.loads(exchange(helper, token))
+        if memory_reports is not None:
+            raw, ddr = raw
+            memory.append((votes, ddr_ticks(ddr)))
+        return counters, awake.parse_domains(raw)
 
     before = time.monotonic()
     boot = time.clock_gettime(time.CLOCK_BOOTTIME)
@@ -142,6 +197,8 @@ def measure(helper, name, initial, labels, brightness, quick):
     if (abs(elapsed - duration) > 2 or
             abs(time.clock_gettime(time.CLOCK_BOOTTIME) - boot - (time.monotonic() - before)) > 0.1):
         raise ValueError("sleep or clock change, discard run")
+    if memory_reports is not None:
+        memory_reports.append(f"{name} {memory_report(*memory, elapsed)}")
     if quick:
         brightness.update(levels)
         return summarize(first, last, elapsed, labels)
@@ -153,8 +210,9 @@ def measure(helper, name, initial, labels, brightness, quick):
     return summarize(first, last, elapsed, labels, watts)
 
 
-def run(initial, labels, quick):
+def run(initial, labels, quick, ddr_stats):
     brightness = set()
+    memory_reports = [] if ddr_stats else None
     subprocess.run(["sudo", "-v"], check=True)
     bus = dbus.SessionBus(private=True)
     try:
@@ -164,9 +222,11 @@ def run(initial, labels, quick):
         command = ["sudo", "-n", "/usr/bin/python3", "-I", "-S", str(Path(window.__file__).resolve())]
         if quick:
             command.append("--quick")
+        if ddr_stats:
+            command.append("--ddr-stats")
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as helper:
             try:
-                results = [measure(helper, name, initial, labels, brightness, quick)
+                results = [measure(helper, name, initial, labels, brightness, quick, memory_reports)
                            for name in ("A1", "B", "A2")]
             finally:
                 # Close the pipe and let rollback finish before checking sysfs,
@@ -186,6 +246,8 @@ def run(initial, labels, quick):
         print("Brightness varied. Repeat in steady lighting before drawing conclusions.")
         for row in results:
             row.pop("W", None)
+    if memory_reports:
+        print(*memory_reports, sep="\n")
     print("GPU_pct is runtime-active. CL5_0/1/2 are percentages. CL5_ms is cluster 0.")
     print("Metric          A1        B       A2    B-mean(A)")
     for key in results[0]:
@@ -199,6 +261,8 @@ def main():
     parser.add_argument("--check", action="store_true", help="read-only preflight, no sudo or inhibitor")
     parser.add_argument("--quick", action="store_true",
                         help="3 min, 5 s settling and 55 s of counters per phase, no watt comparison")
+    parser.add_argument("--ddr-stats", action="store_true",
+                        help="also compare Linux vote transitions and Qualcomm DDR frequency residency")
     args = parser.parse_args()
     if os.geteuid() == 0:
         parser.error("run as your desktop user, without sudo")
@@ -218,10 +282,14 @@ def main():
         end = int((time.time() - 5) // 60) * 60
         last = log_rows([end], {"status": "Discharging"}, set())
         print(f"Last minute {last[0]} W.")
+    if args.ddr_stats:
+        print("Linux vote counters:", vote_counts())
+        if args.check:
+            print("Privileged DDR counters are checked at A1 start only during a live run.")
     if not args.check:
         minutes = 3 if args.quick else 19
         print(f"Keep lid open on battery, hands off for ~{minutes} min. Automatic screen lock will be inhibited.")
-        run(initial, labels, args.quick)
+        run(initial, labels, args.quick, args.ddr_stats)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ BUSES = [Path("/sys/class/devfreq") / name for name in ("ddr", "llcc", "ddr-qos"
 INTERVALS = [bus / "polling_interval" for bus in BUSES]
 GENPD = [Path("/sys/kernel/debug/pm_genpd") / f"power-domain-{name}/idle_states"
          for name in ("cpu-cluster0", "cpu-cluster1", "cpu-cluster2", "system")]
+DDR_STATS = Path("/sys/kernel/debug/qcom_stats/ddr_stats")
 SIGNALS = (signal.SIGALRM, signal.SIGHUP, signal.SIGTERM, signal.SIGINT)
 
 
@@ -70,20 +71,24 @@ def request(token):
         raise ValueError(f"expected {token}")
 
 
-def phase(name, ms):
+def phase(name, ms, ddr_stats):
     check(ms)
     print(name, flush=True)
     for endpoint in ("start", "end"):
         request(endpoint)
         check(ms)
-        print(json.dumps("".join(p.read_text() for p in GENPD)), flush=True)
+        domains = "".join(p.read_text() for p in GENPD)
+        if ddr_stats:
+            print(json.dumps([domains, DDR_STATS.read_text()]), flush=True)
+        else:
+            print(json.dumps(domains), flush=True)
 
 
 def stop(signum, frame):
     raise SystemExit(f"Memlat helper interrupted by signal {signum}")
 
 
-def main(quick=False):
+def main(quick=False, ddr_stats=False):
     for sig in SIGNALS:
         signal.signal(sig, stop)
     if b"samsung,galaxy-book4-edge-14" not in Path(
@@ -92,18 +97,18 @@ def main(quick=False):
     with INTERVALS[0].open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         signal.alarm(450)
-        phase("A1", 2)
+        phase("A1", 2, ddr_stats)
         request("slow")
         signal.alarm(90 if quick else 420)
         with slow_polling():
-            phase("B", 100)
+            phase("B", 100, ddr_stats)
         signal.alarm(450)
-        phase("A2", 2)
+        phase("A2", 2, ddr_stats)
         signal.alarm(0)
 
 
 if __name__ == "__main__":
     try:
-        main(quick=sys.argv[1:] == ["--quick"])
+        main(quick="--quick" in sys.argv[1:], ddr_stats="--ddr-stats" in sys.argv[1:])
     except (OSError, ValueError, RuntimeError) as error:
         sys.exit(f"Memlat helper: {error}")
