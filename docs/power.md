@@ -290,6 +290,37 @@ with 86.85% below target. Cores 1–3 averaged 2,634–2,844 µs, with
 33.79–34.75% below target. Other interrupts also run on CPU0. This makes
 CPU0 a useful comparison point without attributing every exit to CPUCP.
 
+#### Quiet desktop control, 17 December 12:06–12:08
+
+The two discharging minutes ending at 12:07 and 12:08 averaged 5.68 and
+5.67 W respectively (about **5.68 W** together). Both had the display on
+at 26%, keyboard backlight off and Wi-Fi up. Across 120 s, CPU busy was
+1.74% of 12 cores. Chrome used 5.25% of one core with 297 voluntary
+switches/s. Quickshell used 0.63% of a core with 67/s. Neither count
+measures hardware wakeups. The GPU was runtime-active 40.7% of the time
+with just 1% and 0% rounded busy in the corresponding minute logs.
+
+| Domain | CL4 time | CL5 time | CL5 entries | Mean CL5 interval | CL5 entries short of target |
+|---|---:|---:|---:|---:|---:|
+| Cores 0–3 | 18.08% | 61.53% | 30,207 | 2.44 ms | 27,973 (92.6%) |
+| Cores 4–7 | 21.11% | 51.99% | 10,028 | 6.22 ms | 7,161 (71.4%) |
+| Cores 8–11 | 22.98% | 54.21% | 9,267 | 7.02 ms | 6,200 (66.9%) |
+
+The averages divide reported state time by entries. In
+`drivers/pmdomain/core.c`, `genpd_reflect_residency()` counts an
+`above` event when elapsed time falls short of entry latency plus
+minimum residency. For CL5 the DT specifies 2 + 7 ms. The kernel can
+adjust latency. Short entries do not quantify wasted energy. SS1 reached
+17.25%. Zero runtime DRIPS entries are expected because the live DT marks
+domain-sleep-0 `system-sleep-only`. Preserve that restriction.
+
+The mailbox still delivered 460.7 IRQ/s to CPU0, whose mean retention
+interval was 1.28 ms versus 13.16–18.18 ms on cores 1–3. The first
+cluster is reaching CL5 frequently but in shorter stretches. To test
+whether host polling contributes, compare CPU0, CL5, SS1 and battery
+watts separately after the overnight series. Hold Chrome content,
+brightness, radios and the 4 ms firmware sample period fixed.
+
 #### Memory frequency monitoring
 
 The CPUCP interrupt (134 this boot) services SCMI on CPU0. The installed

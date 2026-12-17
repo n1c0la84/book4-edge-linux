@@ -5,6 +5,9 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**17 December 2026: [quiet screen-on control, 12:06–12:08](power.md#quiet-desktop-control-17-december-12061208).**
+- Matched the user's 120 s domain sample to 5.68 and 5.67 W at 26% brightness. All clusters entered CL5 (61.53%, 51.99%, 54.21%). Cluster 0 averaged 2.44 ms per entry with 92.6% short of target. CPU0 still received 460.7 mailbox IRQ/s. SS1 17.25%, DRIPS correctly reserved for suspend. GPU runtime-active 40.7%, busy 0–1%. No live changes. Test host readback separately after the overnight series.
+
 **17 December 2026: [awake CPU and mailbox samples](power.md#awake-cpu-and-mailbox-activity).**
 - Added `tools/power/awake-idle.py`. Three active screen-on minutes drew 8.32–9.18 W. Chrome led app CPU, GPU runtime-active 91–100%. Follow-up found CPU0 receiving 1,253 CPUCP IRQ/s and averaging 360 µs per retention entry versus 2.63–2.84 ms on cores 1–3. Two independent read checks gave 4/3/3 median mailbox IRQs for DDR/LLCC/DDR-QoS frequency versus zero for controls. The energy effect of 2 ms devfreq monitoring is unknown.
 - No trace, governor, polling or installed changes. For a quiet desktop sample use `python3 tools/power/awake-idle.py --domains --seconds 120` in a normal terminal. This session cannot see privileged genpd counters or desktop threads. Keep tonight's overnight run unmodified.
