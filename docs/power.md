@@ -38,6 +38,65 @@ Before changing ordering, trace the EC handler and both adapters' PM
 callbacks around resume, including one healthy run. Preserve pending
 events and charger handling.
 
+### EC interrupt ordering on resume
+
+On the 14-inch system, IRQ 249 is the EC's threaded, non-wake interrupt
+(msmgpio 66, edge, action 4-0064). Its number can change. The battery
+client is a child of b80000.i2c. The event client is a dummy on b94000.i2c
+and the live EC supplier links cover pinctrl and the two PD controllers
+only. In all eight errors across 11 boot logs the same sequence occurred
+after PCIe link up and before suspend exit. On 16 December at 13:33 the
+kernel journal's `_SOURCE_MONOTONIC_TIMESTAMP` gives these offsets:
+
+| Offset from first error | Message |
+|---:|---|
+| 0 µs | b94000 failed to turn on SE resources, −13 |
+| 20 µs | EC event read failed, −13 |
+| 27 µs | b80000 failed to turn on SE resources, −13 |
+| 33 µs | EC battery read failed, −13 |
+
+Kernel `88130f540f67` allows a pending interrupt to run between two steps:
+
+1. In `drivers/i2c/busses/i2c-qcom-geni.c`, `geni_i2c_resume_noirq()`
+   undoes the driver's nested runtime PM disable and marks the adapter
+   resumed. After all noirq callbacks, `dpm_resume_noirq()` in
+   `drivers/base/power/main.c` restores device interrupts.
+2. The PM core's own disable from late suspend remains until each
+   `device_resume_early()` calls `pm_runtime_enable()`. In that window
+   `geni_i2c_xfer()` can see −EACCES from `pm_runtime_get_sync()` if the
+   controller was runtime suspended. See `rpm_resume()` in
+   `drivers/base/power/runtime.c`. The inverse window exists on entry.
+
+The short error sequence fits an immediate PM rejection. The journal
+doesn't establish the handler's timing against those phases. Adding a
+supplier link alone would still allow IRQ delivery before early resume.
+
+For one diagnostic sleep, save work, unplug and run as the normal user:
+
+```sh
+bash tools/power/ec-resume-trace.sh
+```
+
+Wait for the prompt, close the lid for 3–5 minutes, then stay unplugged
+for a minute after opening it. `--check` only checks the board, IRQ, sleep
+mode and battery. The full command uses sudo for a temporary tracefs
+instance, waits up to two awake minutes for a normal lid sleep and removes
+the instance on exit. It leaves the global buffer alone. Read requests
+and results contain no I²C payloads. Keep the private trace in
+`~/src/book4-acpi/linux-state/ec-resume-*.trace` (or under
+`$BOOK4_POWER_OUT/linux-state`). Use a separate untraced overnight run
+for energy measurement.
+
+Look for the EC IRQ thread's read at 5-0062, then `rpm_resume` with
+positive `dep-` and `rpm_return_int` with `ret=-13` on b94000. Check for
+the fallback on b80000 in the same thread. A primary IRQ alone cannot
+date the threaded read. Compare against a healthy trace and the delayed
+`book4-sleep` report. A run without an EC event is inconclusive.
+If confirmed, test masking and synchronizing only the EC IRQ in regular
+suspend and re-enabling it in regular resume after both controllers are
+available. Verify pending edge delivery, hotkeys, battery refresh, charger
+handling and aborted suspend. Leave the separate PD wake IRQs alone.
+
 ### Wi-Fi fault correlation
 
 All 64 Wi-Fi SMMU translation faults in those logs followed a connection
@@ -95,6 +154,14 @@ Keep boot, peripherals and UFS safeguards fixed. Compare only high-residency
 runs with stable charge status through the first minute after wake. Radio
 blocking tests radio activity but may leave a fixed supply on. The 15-inch
 model's supply mapping is not evidence of the wiring on this 14-inch board.
+
+Through 17 December 09:24, 15 of 17 `7.3.4-book4` / `el2-sleep` CSV rows
+of at least 150 whole minutes lacked three discharging readings. The other
+two had zero CX ticks (1.039 and 1.060 W). None is a clean long baseline
+for successful collapse. With the current 3000 mAh full charge, one
+percentage point is 30 mAh, about 0.49 Wh at 16.4 V. The short 09:20
+result of 24 mAh after the awake-minute correction is consistent with
+one such step. Its 7.61 W estimate cannot resolve the brightness fix.
 
 **Where it stands (26 November 2026; details in [STATE.md](STATE.md) and [TODO.md](TODO.md)).**
 - Daily setup (`linux-book4` `7.3.4`, EL2, CL5 + SS1/DRIPS, CTCU disabled, AOSD
