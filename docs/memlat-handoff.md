@@ -71,6 +71,23 @@ The 17 Dec longer run measured A1 at 5.424 W and B at 5.204 W (both at
 `−0.27 W` median against the quieter A2 alone (consistent with ~0.20–0.30 W
 idle savings).
 
+## Loaded scaling verification
+
+Four A/B/A runs of `tools/power/memlat-load-check.py` (64 MiB streaming
+`bytearray` copy) verified identical scaling (`DDR 4224 MHz`, `LLCC 1066 MHz`,
+`DDR-QoS 100`) and throughput at `0 ms` and `100 ms` vs `2 ms`:
+- `--interval 0 --cpu 4`: `53.83 / 53.63 / 53.44 GB/s` (`0.0 IRQ/s` in B)
+- `--interval 0 --cpu 0`: `49.29 / 49.68 / 49.89 GB/s` (`0.0 IRQ/s` in B)
+- `--interval 100 --cpu 4`: `52.92 / 52.79 / 53.04 GB/s` (`54.0 IRQ/s` in B)
+- `--interval 0 --idle-before 2` (unpinned cold-idle start): `51.12 / 54.33 / 53.78 GB/s`
+  (`54.21, 54.47, 54.23, 54.41 GB/s`, `0.0 IRQ/s`, ramping from cold idle straight
+  to `4224 / 1066 / 100`).
+
+An earlier unpinned run saw a transient `19.59 GB/s` dip in B (and a stock `2 ms`
+`--check` smoke run also hit `21.69 GB/s` at `547 MHz` DDR), which did not
+reproduce in any of the four controlled/cold-start runs. CPUCP autonomous
+scaling is confirmed performance-neutral with `polling_interval = 0`.
+
 ## DDR duration counter
 
 `/sys/kernel/debug/qcom_stats/ddr_stats` exists, but all frequency duration
@@ -121,9 +138,9 @@ suspend/resume and teardown.
 
 1. Keep the default intact on the running kernel (`2 ms` verified) until
    tonight's unmodified radios-off overnight baseline completes.
-2. Run `python3 tools/power/memlat-load-check.py` to confirm under a
-   streaming memory-bandwidth workload that CPUCP scales DDR/LLCC/DDR-QoS
-   identically at `0 ms` vs `2 ms` and that throughput is unchanged.
+2. ~~Run `python3 tools/power/memlat-load-check.py`~~: **done (18 Dec)** —
+   `0 ms` scaled cleanly from cold idle to `4224 / 1066 / 100` (`53.63–54.33 GB/s`,
+   `0.0 IRQ/s`), clearing `book4/7.3-memlat` for reversible Limine boot testing.
 3. Three upstream-style kernel/DT patches are drafted and compile-tested on
    `~/src/linux-book4` branch `book4/7.3-memlat` (leaving `book4/7.3`
    untouched):
@@ -140,6 +157,6 @@ suspend/resume and teardown.
 
 ## Repository history
 
-Investigation commits `bc38336` through `1467a31` and the subsequent
-`--interval` / `--pause-autobrightness` tool update were pushed to
-`origin/main` on 17 December 2026.
+Investigation commits `bc38336` through `6e7a0c0` and the subsequent
+loaded scaling verification (`--idle-before` and results) were pushed to
+`origin/main` on 18 December 2026.

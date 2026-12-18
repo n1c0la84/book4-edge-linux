@@ -529,9 +529,29 @@ IRQs (`0.00 /s` in both runs), confirming that all `~61/s` remaining at
 the power difference is `−0.37 W` (`−6.7%`); against the quieter A2 alone
 (which had slightly *lower* `GPU_pct` than B), B is still `−0.19 W` mean
 (`−0.27 W` median), consistent with the `−0.22 W` seen at `100 ms` and
-pointing to ~0.20–0.30 W idle savings. Verify loaded scaling separately
-with `python3 tools/power/memlat-load-check.py` before switching kernel
-defaults.
+pointing to ~0.20–0.30 W idle savings.
+
+#### Loaded memory-bandwidth verification at 0 ms, 18 December
+
+Using `tools/power/memlat-load-check.py` (64 MiB `bytearray` copy loop,
+4 s silent timed pass followed by 1 s on-demand `cur_freq` probing), all four
+controlled and cold-start A/B/A runs scaled cleanly to peak DDR/LLCC/DDR-QoS
+with zero throughput loss at `0 ms` or `100 ms`:
+
+| Run | A1 (`2 ms`) GB/s | B GB/s | A2 (`2 ms`) GB/s | B IRQ/s | B first→peak DDR / LLCC / QoS |
+|---|---:|---:|---:|---:|---|
+| `--interval 0 --cpu 4` | 53.83 | **53.63** | 53.44 | 0.0 | `4224→4224` / `1066→1066` / `100→100` |
+| `--interval 0 --cpu 0` | 49.29 | **49.68** | 49.89 | 0.0 | `4224→4224` / `1066→1066` / `100→100` |
+| `--interval 100 --cpu 4` | 52.92 | **52.79** | 53.04 | 54.0 | `4224→4224` / `1066→1066` / `100→100` |
+| `--interval 0 --idle-before 2` | 51.12 | **54.33** | 53.78 | 0.0 | `4224→4224` / `1066→1066` / `100→100` |
+
+In the `--idle-before 2` cold-idle start, phase B ramped straight from idle
+to `4224 / 1066 / 100` across all four slices (`54.21, 54.47, 54.23, 54.41 GB/s`)
+with `0.0 IRQ/s`. An earlier unpinned run saw a transient `19.59 GB/s` dip in B
+(and a `2 ms` `--check` smoke run also saw a `21.69 GB/s` transient dip at
+`547 MHz` DDR), which did not recur across any of the four controlled or
+cold-start runs; CPUCP autonomous DDR/LLCC scaling works cleanly from cold idle
+with `polling_interval = 0`.
 
 #### Who consumes memory polling on this Book4?
 

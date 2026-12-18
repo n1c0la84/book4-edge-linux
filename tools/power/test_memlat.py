@@ -257,10 +257,16 @@ with patch.object(Path, "read_bytes", return_value=b"samsung,galaxy-book4-edge-1
         self.assertEqual(freqs, {"ddr": 4224, "llcc": 1066, "ddr-qos": 100})
         src = bytearray(b"\x5a") * 4096
         dst = bytearray(4096)
-        with patch.object(load_check, "mailbox_cpu0", side_effect=[100, 140]):
+        with patch.object(load_check, "mailbox_cpu0", side_effect=[100, 140]), \
+                patch.object(load_check, "read_cpu_freqs", return_value={0: 2515, 4: 3206, 8: 4012}):
             row = load_check.measure_load(0.05, 1, src=src, dst=dst)
         self.assertGreater(row["gb_s"], 0)
+        self.assertGreater(row["burst_gb_s"], 0)
+        self.assertGreater(len(row["per_sec"]), 0)
         self.assertGreater(row["irq_s"], 0)
+        self.assertEqual(row["cpu_mhz"], {0: 2515, 4: 3206, 8: 4012})
+        self.assertEqual(row["first"], {"ddr": 4224, "llcc": 1066, "ddr-qos": 100})
+        self.assertEqual(row["last"], {"ddr": 4224, "llcc": 1066, "ddr-qos": 100})
         self.assertEqual(row["ddr_mhz"], 4224)
         self.assertEqual(row["llcc_mhz"], 1066)
         self.assertEqual(row["ddr_qos"], 100)
