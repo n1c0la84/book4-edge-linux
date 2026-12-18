@@ -2,6 +2,22 @@
 
 ## December 17 diagnostic audit
 
+### Overnight baseline after ambient-light fix, 17–18 December
+
+The first clean overnight battery sleep on `7.3.4-book4` (`el2-sleep`,
+both radios on) after the suspend-aware `book4-sensors r745.375343f-1`
+update ran from `2026-12-17T21:37:47` to `09:01:54` (`684 min`,
+`548 mAh` / `9.25 Wh`, `Discharging/Discharging/Discharging`). It logged
+`aosd 0.0%`, `cxsd 100.0%`, `ddr 100.0%`, **13 CX entries**, **1 APSS
+entry**, `1.142 s` device resume, `book4-resume-check: ok`, zero EC `−13`
+errors, zero CDSP crashes, and **`0.811 W`**.
+
+Eliminating ~41,000–47,000/night 1 Hz CX cycles left standby draw
+unchanged against the earlier `7.3.4-book4` baseline (`0.806 W` on
+26 Nov, `0.808 W` on 1 Dec), confirming the ~0.81 W floor is static
+board/rail power rather than sensor wakes. Next standby test is an
+untraced radios-off night on the same unmodified boot.
+
 Use `python3 tools/power/book4-log-audit.py` for all saved Book4 live logs,
 or pass one or more boot logs as arguments. The tool reads local files only
 and prints counts and timings. It assumes the Book4 interface and PCI address.
@@ -476,6 +492,46 @@ the first A2 minute ended at 24%. The exact time of the change is unknown.
 The script correctly withheld the combined watt comparison. Repeat with
 steady lighting and similar desktop activity before attributing a watt
 saving to polling. Test performance and transition reporting separately.
+
+#### Zero-polling quick and five-minute results, 18 December
+
+On battery at 78% capacity, the user ran `memlat-test.py --quick --interval 0`
+(`2 / 0 / 2 ms`, 55-second windows from `09:09:38`, `09:10:38`, `09:11:38`)
+and then the 19-minute fixed-brightness run `memlat-test.py --pause-autobrightness --interval 0`
+(five-minute windows from `09:15:00`, `09:21:00`, `09:27:00`, locked at
+`30%` brightness across all 15 minutes). Both runs verified restoration to
+`2 ms` on DDR, LLCC and DDR-QoS afterwards.
+
+| Metric | Quick A1 (`2 ms`) | Quick B (`0 ms`) | Quick A2 (`2 ms`) | 5-min A1 (`2 ms`) | 5-min B (`0 ms`) | 5-min A2 (`2 ms`) |
+|---|---:|---:|---:|---:|---:|---:|
+| Mean battery power (W) | — | — | — | 5.81 | **5.25** | 5.44 |
+| Median battery power (W) | — | — | — | 5.81 | **5.17** | 5.44 |
+| Floor `w_min` mean (W) | — | — | — | 4.87 | **4.69** | 4.77 |
+| Brightness (%) | 27 | — | — | 30 × 5 | 30 × 5 | 30 × 5 |
+| CPU0 mailbox IRQ/s | 441.18 | **0.00** | 459.73 | 465.90 | **0.00** | 423.00 |
+| CPU0 mean retention (ms) | 1.43 | **2.74** | 1.36 | 1.37 | **3.20** | 1.46 |
+| CPU busy across 12 cores (%) | 1.36 | **1.18** | 1.53 | 1.62 | **1.16** | 1.36 |
+| GPU runtime-active (%) | 36.06 | 35.42 | 33.20 | 37.57 | 33.95 | 31.99 |
+| Cluster 0 CL5 (%) | 69.13 | 72.83 | 70.80 | 69.45 | 73.09 | 73.41 |
+| Cluster 0 mean CL5 entry (ms) | 2.50 | **5.09** | 2.44 | 2.41 | **6.30** | 2.54 |
+| Cluster 1 CL5 (%) | 58.76 | **68.79** | 57.91 | 57.91 | **67.76** | 62.16 |
+| Cluster 2 CL5 (%) | 60.98 | **69.55** | 62.24 | 61.99 | **70.68** | 65.30 |
+| System SS1 (%) | 27.54 | **39.42** | 25.56 | 25.99 | **40.00** | 29.08 |
+
+Per-minute `w_avg` in the 5-minute run (`drain-2026-12.csv`):
+- A1 (`09:16–09:20`): `5.53 5.94 5.81 5.70 6.06`
+- B (`09:22–09:26`): `5.17 5.05 5.38 5.48 5.16`
+- A2 (`09:28–09:32`): `5.53 5.32 5.68 5.44 5.22`
+
+Setting `polling_interval = 0` eliminated 100% of CPU0 `apss_cpucp_mbox`
+IRQs (`0.00 /s` in both runs), confirming that all `~61/s` remaining at
+`100 ms` were still `scmi-qcom-memlat-devfreq` polling. Against `mean(A)`
+the power difference is `−0.37 W` (`−6.7%`); against the quieter A2 alone
+(which had slightly *lower* `GPU_pct` than B), B is still `−0.19 W` mean
+(`−0.27 W` median), consistent with the `−0.22 W` seen at `100 ms` and
+pointing to ~0.20–0.30 W idle savings. Verify loaded scaling separately
+with `python3 tools/power/memlat-load-check.py` before switching kernel
+defaults.
 
 #### Who consumes memory polling on this Book4?
 

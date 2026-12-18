@@ -45,9 +45,11 @@ savings or performance neutrality.
 
 | Run | CPUCP IRQ/s A1/B/A2 | CPU0 mean retention ms | Cluster 0 CL5 mean entry ms | SS1 % A1/B/A2 |
 |---|---|---|---|---|
-| 14:03 quick | 440.56 / 62.00 / 468.56 | 1.47 / 3.05 / 1.59 | 2.43 / 6.04 / 2.57 | 33.01 / 48.42 / 33.01 |
-| 14:10 five-minute | 446.12 / 60.69 / 429.33 | 1.52 / 3.35 / 1.63 | 2.47 / 6.61 / 2.78 | 33.09 / 48.12 / 34.79 |
-| 14:42 quick + DDR stats | 446.23 / 61.32 / 428.89 | 1.43 / 3.17 / 1.65 | 2.48 / 7.09 / 2.85 | 27.81 / 45.15 / 32.86 |
+| 14:03 quick (`2/100/2`) | 440.56 / 62.00 / 468.56 | 1.47 / 3.05 / 1.59 | 2.43 / 6.04 / 2.57 | 33.01 / 48.42 / 33.01 |
+| 14:10 five-minute (`2/100/2`) | 446.12 / 60.69 / 429.33 | 1.52 / 3.35 / 1.63 | 2.47 / 6.61 / 2.78 | 33.09 / 48.12 / 34.79 |
+| 14:42 quick + DDR stats (`2/100/2`) | 446.23 / 61.32 / 428.89 | 1.43 / 3.17 / 1.65 | 2.48 / 7.09 / 2.85 | 27.81 / 45.15 / 32.86 |
+| 18 Dec 09:09 quick (`2/0/2`) | 441.18 / 0.00 / 459.73 | 1.43 / 2.74 / 1.36 | 2.50 / 5.09 / 2.44 | 27.54 / 39.42 / 25.56 |
+| 18 Dec 09:15 five-minute (`2/0/2`) | 465.90 / 0.00 / 423.00 | 1.37 / 3.20 / 1.46 | 2.41 / 6.30 / 2.54 | 25.99 / 40.00 / 29.08 |
 
 Linux sampled transition rates in the 14:42 run were:
 
@@ -57,16 +59,17 @@ Linux sampled transition rates in the 14:42 run were:
 | LLCC | 5.93 | 1.24 | 6.71 |
 | DDR-QoS | 2.47 | 0.47 | 2.53 |
 
-Across three runs, mailbox IRQs fell about 86%, CPU0 retention roughly
-doubled, and cluster idle residency increased. These changes reversed in
-A2. This is strong evidence that host polling contributes to CPU activity
-and short idle intervals under the tested workload.
+Across the `100 ms` runs, mailbox IRQs fell ~86%; at `0 ms` (`18 Dec`),
+CPUCP mailbox IRQs fell **100%** (`0.00 /s` in both runs), confirming all
+remaining `~61/s` IRQs at `100 ms` were still memlat polling.
 
-The single longer run measured A1 at 5.424 W and B at 5.204 W, both at 24%
-brightness. A2 measured 5.456 W, but brightness changed from 24 to 21%
-during that phase. GPU runtime-active time also fell during B and A2. The
-0.220 W (4.1%) A1-to-B difference is preliminary. No matched watt result
-has established energy savings.
+The 17 Dec longer run measured A1 at 5.424 W and B at 5.204 W (both at
+24% brightness), with A2 at 5.456 W (brightness drifted 24→21%). On
+18 Dec with brightness locked at **30%** via `--pause-autobrightness`,
+`2 / 0 / 2 ms` measured **5.81 / 5.25 / 5.44 W** mean (**5.81 / 5.17 /
+5.44 W** median): `−0.37 W` (`−6.7%`) vs `mean(A)`, and `−0.19 W` mean /
+`−0.27 W` median against the quieter A2 alone (consistent with ~0.20–0.30 W
+idle savings).
 
 ## DDR duration counter
 
@@ -116,35 +119,24 @@ suspend/resume and teardown.
 
 ## Roadmap
 
-1. Keep the default intact. All three live intervals were verified at 2 ms
-   after each completed user run.
-2. Check DDR durations with `python3 tools/power/memlat-test.py --probe-ddr`
-   from a normal terminal. If they advance, rerun the residency experiment.
-   If they remain stationary, test the staged QMP overlay
-   (`dts/src/x1e80100-book4-edge-14-ddr-stats.dtso`) in a separate boot
-   after the unmodified overnight baseline. (Upstream `sc8280xp`–`sm8750`
-   DTSIs already carry `qcom,qmp = <&aoss_qmp>` on `sram@c3f0000`.)
-3. Charge above 50% and test `2 / 0 / 2 ms` quickly with
-   `python3 tools/power/memlat-test.py --quick --interval 0`, then repeat
-   the 19-minute watt test at `100 ms` and `0 ms` with
-   `--pause-autobrightness` (or `book4-autobrightness.service` stopped),
-   stable lighting, browser content and GPU activity. Compare per-minute
-   values as well as mean and median.
-4. Check loaded performance at 2 ms, 100 ms and 0 ms, including memory
-   bandwidth, latency, video playback, responsiveness and memory-bound
-   workloads.
-5. Design a kernel solution. Source inspection of `qcom-generic-ext.c` and
-   `qcom_generic.rst` confirms the protocol has only `SET_PARAM`, `GET_PARAM`,
-   `START_ACTIVITY` and `STOP_ACTIVITY` (no event-driven SCMI notifications).
-   With no active passive-governor or DTPM/cooling consumer, prefer making
-   periodic polling opt-in (`polling_ms = 0` by default in
-   `scmi-qcom-memlat-devfreq.c`) plus fixing `devfreq.c` so `polling_ms == 0`
-   skips `devfreq_update_status()` in `trans_stat_show()` and resamples
-   `get_cur_freq()` / resets `stats.last_update` on `0 -> >0` transitions,
-   preserving on-demand `cur_freq`, `trans_stat`, notifiers, traces and resume.
-6. Build and benchmark changes separately with a fallback boot entry.
-   Consider a default change only after repeatable power savings and
-   acceptable performance. Prefer an upstream-compatible patch.
+1. Keep the default intact on the running kernel (`2 ms` verified) until
+   tonight's unmodified radios-off overnight baseline completes.
+2. Run `python3 tools/power/memlat-load-check.py` to confirm under a
+   streaming memory-bandwidth workload that CPUCP scales DDR/LLCC/DDR-QoS
+   identically at `0 ms` vs `2 ms` and that throughput is unchanged.
+3. Three upstream-style kernel/DT patches are drafted and compile-tested on
+   `~/src/linux-book4` branch `book4/7.3-memlat` (leaving `book4/7.3`
+   untouched):
+   - `drivers/devfreq/devfreq.c`: pause `trans_stat` accounting when
+     `TRACK_REMOTE` polling is `0` and resample/reset `last_update` on `0 -> >0`.
+   - `drivers/devfreq/scmi-qcom-memlat-devfreq.c`: default `polling_ms = 0`
+     (opt-in via `polling_interval`, `cur_freq` stays live on demand).
+   - `arch/arm64/boot/dts/qcom/hamoa.dtsi`: add `qcom,qmp = <&aoss_qmp>;` on
+     `sram@c3f0000` (matching `sc8280xp`–`sm8750` DTSIs).
+4. After tonight's radios-off sleep, test `book4/7.3-memlat` in a separate
+   reversible Limine boot entry: run `memlat-test.py --probe-ddr` to verify
+   live `ddr_stats` ticks, run `--quick --ddr-stats` with polling on vs `0`,
+   and verify loaded benchmarks + `trans_stat` toggle behavior.
 
 ## Repository history
 

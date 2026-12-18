@@ -17,6 +17,10 @@ spec = importlib.util.spec_from_file_location("experiment", Path(__file__).with_
 test = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(test)
 
+load_spec = importlib.util.spec_from_file_location("load_check", Path(__file__).with_name("memlat-load-check.py"))
+load_check = importlib.util.module_from_spec(load_spec)
+load_spec.loader.exec_module(load_check)
+
 
 class MemlatTest(unittest.TestCase):
     def setUp(self):
@@ -245,6 +249,21 @@ with patch.object(Path, "read_bytes", return_value=b"samsung,galaxy-book4-edge-1
                 test.log_rows(ends, expected, brightness)
         with self.assertRaises(ValueError):
             test.log_rows([end], dict(expected, brightness_pct="30"), brightness)
+
+    def test_load_check(self):
+        for bus, val in zip(window.BUSES, ("4224000000", "1066000000", "100")):
+            (bus / "cur_freq").write_text(val + "\n")
+        freqs = load_check.read_bus_freqs()
+        self.assertEqual(freqs, {"ddr": 4224, "llcc": 1066, "ddr-qos": 100})
+        src = bytearray(b"\x5a") * 4096
+        dst = bytearray(4096)
+        with patch.object(load_check, "mailbox_cpu0", side_effect=[100, 140]):
+            row = load_check.measure_load(0.05, 1, src=src, dst=dst)
+        self.assertGreater(row["gb_s"], 0)
+        self.assertGreater(row["irq_s"], 0)
+        self.assertEqual(row["ddr_mhz"], 4224)
+        self.assertEqual(row["llcc_mhz"], 1066)
+        self.assertEqual(row["ddr_qos"], 100)
 
 
 if __name__ == "__main__":
