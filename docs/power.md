@@ -15,8 +15,29 @@ errors, zero CDSP crashes, and **`0.811 W`**.
 Eliminating ~41,000–47,000/night 1 Hz CX cycles left standby draw
 unchanged against the earlier `7.3.4-book4` baseline (`0.806 W` on
 26 Nov, `0.808 W` on 1 Dec), confirming the ~0.81 W floor is static
-board/rail power rather than sensor wakes. Next standby test is an
-untraced radios-off night on the same unmodified boot.
+board/rail power rather than sensor wakes. A clean 18 December daytime
+sleep (`11:32`, `143 min`, `bluetooth:on wlan:on`) likewise hit `100.0%`
+CXSD/DDR with `4` CX entries and `1` APSS entry at `0.868 W`.
+
+### Radios-off overnight sleep, 18–19 December
+
+With `rfkill block all` (`bluetooth:off wlan:off`) on the same unmodified
+`7.3.4-book4` `el2-sleep` boot, the overnight run from `2026-12-18T23:29:39`
+to `08:31:02` (`541 min`, `544 mAh` / `8.71 Wh`, `75% → 56%`,
+`Discharging/Discharging/Discharging`) logged `aosd 0.0%`, `cxsd 100.0%`,
+`ddr 100.0%`, **12 CX entries** (~1/hour on the AOP clock), **1 APSS
+entry**, `1.090 s` device resume, `book4-resume-check: ok`, zero EC `−13`
+errors, zero CDSP crashes, and **`0.965 W`**.
+
+Soft-blocking both radios gave no reduction (`0.965 W` vs `0.811 W`
+radios-on baseline; the `+0.15 W` difference may reflect fuel-gauge
+settling after stopping a 22 W charge at 75% vs starting settled at 100%).
+Even with `wlan:off`, `1c08000.pcie` still timed out entering L2 and
+reloaded `ath12k` firmware on wake, `a600000`/`a800000.usb` still logged
+`HS-PHY not in L2`, and `VREG_WCN_3P3` stays `regulator-always-on` with
+dummy `wcn7850-pmu` supplies. Next standby isolation targets the always-on
+DT rails (`VREG_MISC_3P3`, `VREG_WCN_3P3`, camera `vreg_l7b_2p8` /
+`vreg_bob2`, and USB-C `HS-PHY not in L2`).
 
 Use `python3 tools/power/book4-log-audit.py` for all saved Book4 live logs,
 or pass one or more boot logs as arguments. The tool reads local files only

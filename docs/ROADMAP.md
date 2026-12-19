@@ -134,13 +134,17 @@ keeps working). The sleep log tags each night.
 1. ~~GPIO 49 (`HPDC`) / MODS + HPDC~~: **ruled out (2 Dec)** — overnight run
    (`11 h 25 min`, `99.5%` CXSD/DDR, `1.15 s` resume, zero UFS loss) drew
    `0.77 W` (same as `[el2-sleep]` baseline). Test UKI/hook removed.
-2. Compare untraced battery nights on the daily EL2 boot after the
-   brightness fix, both radios on/off/on. See the [driver and firmware
-   audit](power.md#board-power-paths-on-the-14-inch-book4) for what each
-   test can establish. Isolate Bluetooth and Wi-Fi if the difference repeats.
-3. If radio results are flat, prepare a separate Limine test entry for
-   the touchscreen supply. The old `nomisc` helper targets GRUB on
-   /dev/sda4. Leave it unused on the current layout.
+2. ~~Compare untraced battery nights on the daily EL2 boot after the
+   brightness fix, both radios on/off/on~~: **done (17–19 Dec)** —
+   radios-on (`17–18 Dec`, `684 min`) drew `0.811 W` (`13` CX entries,
+   `1` APSS, `100.0%` CXSD/DDR) and `rfkill block all` (`18–19 Dec`,
+   `541 min`) drew `0.965 W` (`12` CX entries, `1` APSS, `100.0%` CXSD/DDR);
+   soft-blocking radios yields no standby savings (`1c08000.pcie` still
+   reloads `ath12k`, `VREG_WCN_3P3` stays `always-on`). Move directly to
+   DT rail isolation below.
+3. Prepare a separate Limine test entry for the touchscreen supply
+   (`VREG_MISC_3P3`). The old `nomisc` helper targets GRUB on /dev/sda4.
+   Leave it unused on the current layout.
 4. Then from the regulator tree (TODO.md, board power item; 2 Dec
    `regulator_summary` audit): USB-C PHYs ("HS-PHY not in L2" at every
    suspend), the Wi-Fi port ("Timeout waiting for L2 entry"), the PTN3222
