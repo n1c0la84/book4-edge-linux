@@ -48,12 +48,12 @@ address changes across the reload). If Wi-Fi misbehaves, reboot.
 
 ### Wi-Fi address across boots, 20 December 2026
 
-The five retained Linux boots each used one distinct client address for
-association. Only the last two bytes varied. This includes daily boots
+Before the profile change, the five retained Linux boots each used one
+distinct client address for association. Only the last two bytes varied. This includes daily boots
 on both sides of the `7.3.4-book4p` test. Reconnects and the test sleep
 kept the same address within that boot. The kernel's `local address`
 matched NetworkManager's `preserve` address, separate from scan addresses.
-The current interface also matches the PHY's `macaddress`.
+Before the override, the interface also matched the PHY's `macaddress`.
 
 In `~/src/linux-book4` at `88130f540f67`, ath12k's
 `ath12k_wmi_rdy_parse()` reads the firmware's WMI ready address.
@@ -71,16 +71,22 @@ physical FastConnect 7800 PCI device (`17cb:1107`, driver
 `Control\NetworkSetup2\Interfaces\<id>\Kernel`. Both six-byte
 `PermanentAddress` and `CurrentAddress` values agree with the corresponding
 `Setup\Upgrade\NetworkDriverBackup` records. The address has a Samsung
-vendor prefix and differs from every observed Linux address. There was
+vendor prefix and differs from all five original Linux addresses. There was
 no `NetworkAddress` override on that class entry.
 
 The Windows value was absent as raw bytes in the captured DSDT, readable
 live DT properties and fallback board file. The Wi-Fi DT node has no
 MAC property. The registry records what Windows reported. The original
-provisioning source is still unknown. No firmware or profile override
-was applied. Using the Windows address on one trusted Wi-Fi profile
-would allow a consistent DHCP reservation. It would not by itself
-resolve an overlapping static assignment on the LAN.
+provisioning source is still unknown.
+
+**Home profile verification.** On 20 December, the user set the home
+profile's `802-11-wireless.cloned-mac-address` to the Windows value.
+NetworkManager applied it at 13:47:23 on `7.3.4-book4`. The saved setting,
+live interface and kernel association agreed. The PHY retained its own
+address. DHCP supplied a different IPv4 address from the one disputed on
+the test boot. NetworkManager reached `CONNECTED_GLOBAL` at 13:47:37
+with no conflict through 13:53. Check the same profile after reboot and
+resume on `7.3.4-book4p` before closing the earlier issue.
 
 ## Package (updated 26 November 2026)
 
