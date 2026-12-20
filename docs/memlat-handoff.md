@@ -74,7 +74,7 @@ Keep raw journal output private.
 At 19:27, `7.3.4-book4p` booted at EL2 with AOSD disabled and both DSPs
 attached. The live RPMh stats QMP phandle matched AOSS. The [home Wi-Fi
 profile](firmware.md#wi-fi-address-across-boots-20-december-2026) kept the
-Windows MAC and the daily lease. Verify reconnection after suspend next.
+Windows MAC and the daily lease.
 
 From 19:29:01 to 19:30:01 the CPUCP mailbox interrupt count stayed at
 149. DDR, LLCC and DDR-QoS used the remote governor at 0 ms. Each
@@ -86,6 +86,26 @@ of the minute and after the load check.
 On-demand readings reached DDR 4224 MHz, LLCC 1066 MHz and QoS 100 on
 the first sample and at peak. The zero accounting totals therefore do
 not mean that firmware scaling stopped. No polling intervals changed.
+
+### Five-minute battery sleep and resume
+
+The lid sleep from 19:33:14 to 19:38:26 with both radios on recorded
+99.1% CXSD and DDR residency, two CX entries and one APSS entry. Device
+resume took 1.094 s. The light sensor was released and reclaimed. USB
+hub error `-22` appeared on entry along with the recurring USB and PCIe
+L2 warnings. The reader reappeared and `book4-resume-check` passed at
+19:38:49. Both DSPs remained attached. Wi-Fi regained the same address
+without conflict 13 seconds after suspend exit.
+
+The mailbox count held at 199 from 19:39:09 to 19:39:39. The same load
+check then gave 55.57 GB/s and 0.0 IRQ/s. First to peak readings were
+2092 to 4224 MHz for DDR, 806 to 1066 MHz for LLCC and 1 to 100 for QoS.
+All three intervals and accounting totals remained zero after the copy.
+
+The logger estimated 22 mAh and 4.27 W over 312 seconds. Its correction
+for the first minute awake uses a single current sample. On this short
+a sleep, uncertainty in that correction can strongly affect the result.
+Use an overnight battery run for comparison with the radios-on baseline.
 
 ## Architecture and consumers
 

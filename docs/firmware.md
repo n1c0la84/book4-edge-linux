@@ -93,8 +93,11 @@ attempts and the live interface matched the Windows address. NetworkManager
 reached `CONNECTED_GLOBAL` at 19:27:15. DHCP restarted and confirmed the
 same lease at 19:27:18. This matched the final daily lease and differed
 from the disputed address. No conflict was logged through 19:30.
-Check the association and lease again after a normal lid sleep. The cause
-of the original overlap is still unknown.
+After the 19:33–19:38 battery lid sleep, the home profile reactivated
+automatically. The kernel association and live interface still matched
+the Windows address. NetworkManager accepted the same lease and reached
+`CONNECTED_GLOBAL` at 19:38:39, 13 seconds after suspend exit. No conflict
+was logged through 19:39. The original overlap remains unexplained.
 
 ## Package (updated 26 November 2026)
 
