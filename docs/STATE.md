@@ -7,8 +7,12 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**20 December 2026 — [second book4p boot](memlat-handoff.md#second-test-boot-20-december).**
+- At 19:27 the home profile automatically used the Windows MAC on `7.3.4-book4p` and received the same IPv4 lease as the daily kernel. No conflict through 19:30. Next check is a normal battery lid sleep and Wi-Fi reconnection after wake.
+- All three buses stayed at 0 ms with zero recorded time and transitions across a 60 s sample and a 56.28 GB/s load check. No CPUCP mailbox interrupts during the minute or the timed copy. No settings changed. Keep the daily boot default.
+
 **20 December 2026: [home Wi-Fi profile now uses the Windows MAC](firmware.md#wi-fi-address-across-boots-20-december-2026).**
-- The user ran `bash ~/book4-wifi-mac.sh` on daily `7.3.4-book4`. The helper verified the saved and active setting. Independent checks matched the profile, live interface and latest kernel association to the intended values. NetworkManager reported `CONNECTED_GLOBAL` at 13:47:37 with a different lease from the disputed one and no conflict through 13:53. Reboot and suspend/resume on `7.3.4-book4p` remain untested with this setting.
+- The user ran `bash ~/book4-wifi-mac.sh` on daily `7.3.4-book4`. The helper verified the saved and active setting. Independent checks matched the profile, live interface and latest kernel association to the intended values. NetworkManager reported `CONNECTED_GLOBAL` at 13:47:37 with a different lease from the disputed one and no conflict through 13:53. The second test boot above verified the setting across reboot.
 - Only the home profile in private `~/src/book4-acpi/home-wifi.uuid` changed. Run `bash ~/book4-wifi-mac.sh --check` to verify or `bash ~/book4-wifi-mac.sh --undo` to restore the previous unset value from `~/src/book4-acpi/home-wifi.previous`. Scan policy, other profiles, firmware and boot settings are unchanged.
 
 **20 December 2026: [Windows Wi-Fi address recovered](firmware.md#wi-fi-address-across-boots-20-december-2026).**

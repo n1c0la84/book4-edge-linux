@@ -5,13 +5,13 @@ X1E80100/Hamoa memlat behavior on the Samsung Galaxy Book4 Edge 14-inch.
 
 ## Machine and scope
 
-- Running kernel: `7.3.4-book4`, source `~/src/linux-book4`, commit
+- Daily kernel: `7.3.4-book4`, source `~/src/linux-book4`, commit
   `88130f540f67`. Installed config matches the source config and has
   `CONFIG_HZ=1000`.
 - Device-tree compatible: `samsung,galaxy-book4-edge-14`,
   `samsung,galaxy-book4-edge`, `qcom,x1e80100`.
-- SCMI memlat and the `remote` devfreq governor are loaded modules. Memory
-  devices `ddr`, `llcc` and `ddr-qos` each use `remote`, a deferrable timer
+- On the daily kernel, SCMI memlat and the `remote` devfreq governor are loaded
+  modules. Memory devices `ddr`, `llcc` and `ddr-qos` each use `remote`, a deferrable timer
   and a 2 ms interval.
 - Experiments temporarily changed all three host readback intervals to
   100 ms. Firmware setup and its 4 ms CPUCP sample period stayed unchanged.
@@ -68,6 +68,24 @@ Check the router's DHCP leases, reservations and devices with manual
 addresses for overlap. Keep duplicate-address detection enabled. On
 another test boot, verify a conflict-free lease before and after sleep.
 Keep raw journal output private.
+
+## Second test boot, 20 December
+
+At 19:27, `7.3.4-book4p` booted at EL2 with AOSD disabled and both DSPs
+attached. The live RPMh stats QMP phandle matched AOSS. The [home Wi-Fi
+profile](firmware.md#wi-fi-address-across-boots-20-december-2026) kept the
+Windows MAC and the daily lease. Verify reconnection after suspend next.
+
+From 19:29:01 to 19:30:01 the CPUCP mailbox interrupt count stayed at
+149. DDR, LLCC and DDR-QoS used the remote governor at 0 ms. Each
+`trans_stat` showed zero total time and zero transitions at both ends
+of the minute and after the load check.
+
+`python3 tools/power/memlat-load-check.py --check --idle-before 2` gave
+56.28 GB/s (55.13 GB/s burst) and 0.0 CPUCP IRQ/s during the timed copy.
+On-demand readings reached DDR 4224 MHz, LLCC 1066 MHz and QoS 100 on
+the first sample and at peak. The zero accounting totals therefore do
+not mean that firmware scaling stopped. No polling intervals changed.
 
 ## Architecture and consumers
 
@@ -184,10 +202,10 @@ The test branch adds three changes on top of `88130f540f67`:
 - `5e294c54eae0` starts SCMI memlat with periodic host polling off.
 - `4cc0784c85b8` links RPMh stats to AOSS QMP.
 
-After resolving the address conflict, check that `trans_stat` time stays
-paused at zero, resumes at 2 ms without counting the gap, and pauses
-again on return to zero. Repeat DDR residency measurements over longer
-quiet and loaded intervals. The existing `memlat-test.py --quick --ddr-stats`
+The second boot confirmed paused accounting at the 0 ms default.
+Still check that `trans_stat` time resumes at 2 ms without counting the
+gap and pauses again on return to zero. Repeat DDR residency measurements
+over longer quiet and loaded intervals. The existing `memlat-test.py --quick --ddr-stats`
 requires a 2 ms starting point and restores 2 ms. It cannot run directly
 on the test kernel's 0 ms default. Use `--probe-ddr` alone for a read-only
 counter check at either default.

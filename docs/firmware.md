@@ -85,8 +85,16 @@ NetworkManager applied it at 13:47:23 on `7.3.4-book4`. The saved setting,
 live interface and kernel association agreed. The PHY retained its own
 address. DHCP supplied a different IPv4 address from the one disputed on
 the test boot. NetworkManager reached `CONNECTED_GLOBAL` at 13:47:37
-with no conflict through 13:53. Check the same profile after reboot and
-resume on `7.3.4-book4p` before closing the earlier issue.
+with no conflict through 13:53.
+
+**Reboot check.** At 19:27:14 on `7.3.4-book4p`, NetworkManager
+automatically activated the same home profile. Both kernel association
+attempts and the live interface matched the Windows address. NetworkManager
+reached `CONNECTED_GLOBAL` at 19:27:15. DHCP restarted and confirmed the
+same lease at 19:27:18. This matched the final daily lease and differed
+from the disputed address. No conflict was logged through 19:30.
+Check the association and lease again after a normal lid sleep. The cause
+of the original overlap is still unknown.
 
 ## Package (updated 26 November 2026)
 
