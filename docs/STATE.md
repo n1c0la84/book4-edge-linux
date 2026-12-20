@@ -1,11 +1,15 @@
 # State
 
-**Memlat handoff and roadmap: [memlat-handoff.md](memlat-handoff.md)** (17 December 2026).
+**Memlat handoff and roadmap: [memlat-handoff.md](memlat-handoff.md)** (20 December 2026).
 
 **Start here: [ROADMAP.md](ROADMAP.md)** (17 November 2026): the single list of
 what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
+
+**20 December 2026: [first 7.3.4-book4p boot and Wi-Fi lease conflict](memlat-handoff.md#first-test-boot-20-december).**
+- Private test output `~/output_201226.txt` confirmed 0 ms on all three buses, 0.0 CPUCP IRQ/s, live DDR duration counters and 56.34 GB/s under load. A 49-minute battery sleep reached 99.9% CXSD and DDR residency with two CX entries and one APSS entry.
+- Wi-Fi associated, but NetworkManager repeatedly detected another host claiming the offered IPv4 address, including after wake. The user returned to `7.3.4-book4` (2 ms verified). A different client MAC and lease succeeded on the same AP. Check the router's leases and static assignments before another test. Keep the daily default. No installed changes during diagnosis.
 
 **19 December 2026: [radios-off overnight sleep (`0.965 W`, `12` CX entries)](power.md#radios-off-overnight-sleep-1819-december) & `linux-book4p` (`7.3.4-book4p`) side-by-side test build.**
 - **Radios-off overnight (`18–19 Dec`, unmodified `7.3.4-book4` `el2-sleep`, `rfkill block all`):** `23:29:39 → 08:31:02` (`541 min`, `544 mAh` / `8.71 Wh`, `75% → 56%`, `0.965 W`, `cxsd 100.0%`, `ddr 100.0%`, **12 CX entries**, **1 APSS entry**, `1.090 s` resume, `book4-resume-check: ok`, 0 EC `-13`, 0 CDSP crashes). Soft `rfkill` yields no savings over `0.811 W` (`17–18 Dec` radios-on); `1c08000.pcie` still reloads `ath12k`, USB-C PHYs still warn `HS-PHY not in L2`, and `VREG_WCN_3P3` stays `always-on`. Next standby isolation targets DT rails (`VREG_MISC_3P3`, `VREG_WCN_3P3`, camera `vreg_l7b_2p8` / `vreg_bob2`). (Also logged 18 Dec daytime `143 min` radios-on sleep at `0.868 W`, `4` CX / `1` APSS.)

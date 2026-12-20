@@ -1,6 +1,6 @@
 # Qualcomm memory polling investigation handoff
 
-Updated 17 December 2026. Scope is Linux power diagnostics and Qualcomm
+Updated 20 December 2026. Scope is Linux power diagnostics and Qualcomm
 X1E80100/Hamoa memlat behavior on the Samsung Galaxy Book4 Edge 14-inch.
 
 ## Machine and scope
@@ -17,6 +17,57 @@ X1E80100/Hamoa memlat behavior on the Samsung Galaxy Book4 Edge 14-inch.
   100 ms. Firmware setup and its 4 ms CPUCP sample period stayed unchanged.
   The A/B/A script restored all intervals to 2 ms after each completed run.
 - Evidence and tools are in `docs/power.md` and `tools/power/`.
+
+## First test boot, 20 December
+
+The user booted `7.3.4-book4p` from `book4/7.3-memlat` at `4cc0784c85b8`.
+DDR, LLCC and DDR-QoS all started at 0 ms. On-demand reads gave 547 MHz,
+300 MHz and 1 respectively.
+
+- `memlat-test.py --probe-ddr` counted 58,140,160 new frequency ticks over
+  about three seconds, all at 4224 MHz (plan 10). The QMP-enabled build
+  produced live durations. The earlier 547 MHz CPUCP vote and these
+  firmware counters cover different times and measure different things.
+  One short probe cannot establish sustained idle DDR speed.
+- The 60 s awake sample at 12:18:15 recorded 0.0 CPU0 mailbox IRQ/s,
+  3.279 ms mean CPU0 retention, 59.77% cluster 0 CL5 and 18.41% SS1.
+  There was no matched awake watt measurement.
+- `memlat-load-check.py --check --idle-before 2` reached 56.34 GB/s
+  (56.29 GB/s burst) with DDR 4224 MHz, LLCC 1066 MHz, QoS 100 from
+  first sample to peak and 0.0 mailbox IRQ/s.
+- The sleep log and journal show 12:26:47–13:15:51 on battery, both
+  radios enabled, 99.9% CXSD and DDR residency, two CX entries, one
+  APSS entry, 1.137 s device resume and a passing reader/DSP check.
+  The logger estimated 0.977 W (52 mAh in 49 whole minutes). Use a
+  longer matched run to compare standby power.
+
+### Wi-Fi stopped at IPv4 configuration
+
+The saved NetworkManager and supplicant journals show successful WPA
+connections. At 12:16:40 another host claimed the offered IPv4 address.
+At 12:17:09 NetworkManager briefly accepted the lease and reached
+`CONNECTED_GLOBAL`, then logged another conflict with the same host.
+It reached global connectivity again after a roam at 12:22. After wake,
+WPA completed at 13:16:04 and again at 13:16:51, but the same address
+and claimant triggered warnings at 13:16:04, 13:16:34 and 13:16:51.
+Both attempts ended in `ip-config` before activation completed.
+
+The user returned to `7.3.4-book4`. At 13:19:28 a different client MAC
+and IPv4 lease reached `CONNECTED_GLOBAL` on the same access point.
+The client MAC also differed between the two daily boots surrounding
+the test. The reboot changed more than the kernel.
+
+Both boots used WCN7850 firmware `c5-00302` and `cma=256M`. The installed
+`ath12k` and `ath12k_wifi7` modules have matching `.text` hashes across
+builds. Only devfreq and the RPMh stats DT link changed in source.
+The test boot logged no ath12k crash or Wi-Fi SMMU fault. The conflict
+explains the failed address configuration. The logs do not establish why
+two devices claimed that address or show a driver regression.
+
+Check the router's DHCP leases, reservations and devices with manual
+addresses for overlap. Keep duplicate-address detection enabled. On
+another test boot, verify a conflict-free lease before and after sleep.
+Keep raw journal output private.
 
 ## Architecture and consumers
 
@@ -85,8 +136,9 @@ Four A/B/A runs of `tools/power/memlat-load-check.py` (64 MiB streaming
 
 An earlier unpinned run saw a transient `19.59 GB/s` dip in B (and a stock `2 ms`
 `--check` smoke run also hit `21.69 GB/s` at `547 MHz` DDR), which did not
-reproduce in any of the four controlled/cold-start runs. CPUCP autonomous
-scaling is confirmed performance-neutral with `polling_interval = 0`.
+reproduce in any of the four controlled/cold-start runs. These runs showed
+no repeatable throughput loss with
+`polling_interval = 0` for this workload.
 
 ## DDR duration counter
 
@@ -95,7 +147,7 @@ bins were unchanged across A1, B and A2 in the 14:42 test. Four older
 saved captures also show ten bins with zero duration. Linux transition
 counts changed normally, so these are separate data sources.
 
-The running tree's `/soc@0/sram@c3f0000` node is `qcom,rpmh-stats` but has
+The daily tree's `/soc@0/sram@c3f0000` node is `qcom,rpmh-stats` but has
 no `qcom,qmp` property. AOSS QMP exists at
 `/soc@0/power-management@c300000`. In `drivers/soc/qcom/qcom_stats.c`, a
 successful `qmp_get()` enables `{class: ddr, action: freqsync}` before
@@ -103,9 +155,9 @@ reading shared DDR duration data. Without the phandle, the request is
 skipped. Qualcomm's [kernel change](https://lkml.iu.edu/2506.1/04080.html)
 describes the sync requirement on newer SoCs.
 
-The missing link is a plausible explanation, not a confirmed cause. The
-user has not run `python3 tools/power/memlat-test.py --probe-ddr`, which
-reads the file twice over three seconds without changing polling.
+The 20 December probe above showed advancing counters with the phandle
+in the test DT. That boot also changed polling, so it was not an isolated
+DT comparison.
 
 An uninstalled overlay is staged at
 `dts/src/x1e80100-book4-edge-14-ddr-stats.dtso`:
@@ -118,42 +170,27 @@ An uninstalled overlay is staged at
 
 It compiled with `dtc -@` and applied offline with `fdtoverlay` to the
 local Book4 DTB. Sorted decompilation showed only this added property. It
-has not been booted. Keep it out of the default boot chain. If testing,
-use a separate reversible boot and run `--probe-ddr` before repeating the
-A/B/A counter test. Preserve the overnight baseline.
+has not been booted as an overlay. The test kernel included the property
+directly in `hamoa.dtsi`.
 
-## Accounting risk
+## Remaining checks
 
-Setting `polling_interval` to zero cancels delayed work without setting the
-devfreq `stop_polling` state. Later accounting may credit an unobserved
-gap to the last cached vote. A fresh `cur_freq` read cannot reconstruct
-history. Zero polling has not been tested.
+Keep the daily kernel at 2 ms. The 18–19 December radios-off overnight
+[baseline](power.md#radios-off-overnight-sleep-1819-december) is complete.
+The test branch adds three changes on top of `88130f540f67`:
 
-At 100 ms, Linux can sample at most about ten times per second per bus.
-Short votes can be missed from `trans_stat` and transition traces. Keep the
-2 ms default until a kernel design addresses accounting gaps, consumers,
-suspend/resume and teardown.
+- `296fc4f59a33` pauses remote devfreq accounting at zero and resamples
+  on restart to avoid crediting the unobserved gap to a stale vote.
+- `5e294c54eae0` starts SCMI memlat with periodic host polling off.
+- `4cc0784c85b8` links RPMh stats to AOSS QMP.
 
-## Roadmap
-
-1. Keep the default intact on the running kernel (`2 ms` verified) until
-   tonight's unmodified radios-off overnight baseline completes.
-2. ~~Run `python3 tools/power/memlat-load-check.py`~~: **done (18 Dec)** —
-   `0 ms` scaled cleanly from cold idle to `4224 / 1066 / 100` (`53.63–54.33 GB/s`,
-   `0.0 IRQ/s`), clearing `book4/7.3-memlat` for reversible Limine boot testing.
-3. Three upstream-style kernel/DT patches are drafted and compile-tested on
-   `~/src/linux-book4` branch `book4/7.3-memlat` (leaving `book4/7.3`
-   untouched):
-   - `drivers/devfreq/devfreq.c`: pause `trans_stat` accounting when
-     `TRACK_REMOTE` polling is `0` and resample/reset `last_update` on `0 -> >0`.
-   - `drivers/devfreq/scmi-qcom-memlat-devfreq.c`: default `polling_ms = 0`
-     (opt-in via `polling_interval`, `cur_freq` stays live on demand).
-   - `arch/arm64/boot/dts/qcom/hamoa.dtsi`: add `qcom,qmp = <&aoss_qmp>;` on
-     `sram@c3f0000` (matching `sc8280xp`–`sm8750` DTSIs).
-4. After tonight's radios-off sleep, test `book4/7.3-memlat` in a separate
-   reversible Limine boot entry: run `memlat-test.py --probe-ddr` to verify
-   live `ddr_stats` ticks, run `--quick --ddr-stats` with polling on vs `0`,
-   and verify loaded benchmarks + `trans_stat` toggle behavior.
+After resolving the address conflict, check that `trans_stat` time stays
+paused at zero, resumes at 2 ms without counting the gap, and pauses
+again on return to zero. Repeat DDR residency measurements over longer
+quiet and loaded intervals. The existing `memlat-test.py --quick --ddr-stats`
+requires a 2 ms starting point and restores 2 ms. It cannot run directly
+on the test kernel's 0 ms default. Use `--probe-ddr` alone for a read-only
+counter check at either default.
 
 ## Repository history
 
