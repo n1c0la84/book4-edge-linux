@@ -7,6 +7,10 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**20 December 2026: [Windows Wi-Fi address recovered](firmware.md#wi-fi-address-across-boots-20-december-2026).**
+- Five Linux boots used five association MACs, one per boot, including on the daily kernel. The Windows FastConnect 7800 permanent and current values match in the active and upgrade-backup records. Original provisioning source still unknown. No changes to Wi-Fi, firmware or boot settings.
+- Private files stay local. The verified address is in `~/src/book4-acpi/windows-wifi-permanent.mac` (0600), from `~/src/qcaudio-re/win/hives/SYSTEM` via `~/src/qcaudio-re/regdump.py`. Do not commit the address or hive.
+
 **20 December 2026: [first 7.3.4-book4p boot and Wi-Fi lease conflict](memlat-handoff.md#first-test-boot-20-december).**
 - Private test output `~/output_201226.txt` confirmed 0 ms on all three buses, 0.0 CPUCP IRQ/s, live DDR duration counters and 56.34 GB/s under load. A 49-minute battery sleep reached 99.9% CXSD and DDR residency with two CX entries and one APSS entry.
 - Wi-Fi associated, but NetworkManager repeatedly detected another host claiming the offered IPv4 address, including after wake. The user returned to `7.3.4-book4` (2 ms verified). A different client MAC and lease succeeded on the same AP. Check the router's leases and static assignments before another test. Keep the daily default. No installed changes during diagnosis.

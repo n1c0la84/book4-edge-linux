@@ -46,6 +46,42 @@ and 7.2.7 (16 October) a PCI remove of `0004:01:00.0` and a rescan of
 address changes across the reload). If Wi-Fi misbehaves, reboot.
 `cma=256M` on the kernel command line is required (it cleared an ath12k DMA failure).
 
+### Wi-Fi address across boots, 20 December 2026
+
+The five retained Linux boots each used one distinct client address for
+association. Only the last two bytes varied. This includes daily boots
+on both sides of the `7.3.4-book4p` test. Reconnects and the test sleep
+kept the same address within that boot. The kernel's `local address`
+matched NetworkManager's `preserve` address, separate from scan addresses.
+The current interface also matches the PHY's `macaddress`.
+
+In `~/src/linux-book4` at `88130f540f67`, ath12k's
+`ath12k_wmi_rdy_parse()` reads the firmware's WMI ready address.
+`ath12k_mac_hw_register()` registers a firmware-derived address as
+permanent for that PHY. This label does not guarantee persistence across
+device registrations. The installed fallback `board.bin` contains the
+common four-byte prefix once. That alone cannot identify the algorithm
+or the origin of the changing suffix.
+
+**Windows cross-check.** In the 29 October offline SYSTEM hive, select
+the active control set via `Select\Current`. Under
+`Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}`, match the
+physical FastConnect 7800 PCI device (`17cb:1107`, driver
+`1.0.4289.1200`). Follow its `NetCfgInstanceId` to
+`Control\NetworkSetup2\Interfaces\<id>\Kernel`. Both six-byte
+`PermanentAddress` and `CurrentAddress` values agree with the corresponding
+`Setup\Upgrade\NetworkDriverBackup` records. The address has a Samsung
+vendor prefix and differs from every observed Linux address. There was
+no `NetworkAddress` override on that class entry.
+
+The Windows value was absent as raw bytes in the captured DSDT, readable
+live DT properties and fallback board file. The Wi-Fi DT node has no
+MAC property. The registry records what Windows reported. The original
+provisioning source is still unknown. No firmware or profile override
+was applied. Using the Windows address on one trusted Wi-Fi profile
+would allow a consistent DHCP reservation. It would not by itself
+resolve an overlapping static assignment on the LAN.
+
 ## Package (updated 26 November 2026)
 
 `book4-edge-firmware` (`packages/book4-edge-firmware`) installs everything
