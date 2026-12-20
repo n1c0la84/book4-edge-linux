@@ -7,6 +7,10 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**20 December 2026: home Wi-Fi profile helper prepared, activation pending.**
+- Private `~/book4-wifi-mac.sh` targets only the home NetworkManager UUID in `~/src/book4-acpi/home-wifi.uuid`, matched to both 20 December boots. Run `bash ~/book4-wifi-mac.sh` from the desktop to set `802-11-wireless.cloned-mac-address` from the Windows file below and reconnect. It checks the saved and live addresses plus IPv4. Use `--check` to verify or `--undo` to restore the prior value saved in `~/src/book4-acpi/home-wifi.previous`.
+- Mock apply, readback, repeat, wrong-profile, failure rollback and undo checks passed. The assistant session cannot reach NetworkManager over D-Bus. No global, scan, driver or firmware change.
+
 **20 December 2026: [Windows Wi-Fi address recovered](firmware.md#wi-fi-address-across-boots-20-december-2026).**
 - Five Linux boots used five association MACs, one per boot, including on the daily kernel. The Windows FastConnect 7800 permanent and current values match in the active and upgrade-backup records. Original provisioning source still unknown. No changes to Wi-Fi, firmware or boot settings.
 - Private files stay local. The verified address is in `~/src/book4-acpi/windows-wifi-permanent.mac` (0600), from `~/src/qcaudio-re/win/hives/SYSTEM` via `~/src/qcaudio-re/regdump.py`. Do not commit the address or hive.
