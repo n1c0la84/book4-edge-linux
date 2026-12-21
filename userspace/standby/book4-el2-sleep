@@ -12,7 +12,11 @@ already_held=0
 # clks=ref_clk alone still lost UFS on 3 Dec 2026 (7.3.4-6), so restore
 # all 5 (core_clk, bus_aggr_clk, iface_clk, core_clk_unipro, ref_clk)
 # to match the 0-loss 7.3.4-4 baseline.
-modprobe icc_hold nodes=/soc@0/ufshc@1d84000 tag=3 clks=core_clk,bus_aggr_clk,iface_clk,core_clk_unipro,ref_clk
+# suspend_only=1 keeps interconnect votes at 0 while awake (so DDR/LLCC/NOC
+# can scale down instead of being pinned at max) and raises them only across
+# PM_SUSPEND_PREPARE..PM_POST_SUSPEND; fall back for older kernels without it.
+modprobe icc_hold nodes=/soc@0/ufshc@1d84000 tag=3 clks=core_clk,bus_aggr_clk,iface_clk,core_clk_unipro,ref_clk suspend_only=1 2>/dev/null ||
+    modprobe icc_hold nodes=/soc@0/ufshc@1d84000 tag=3 clks=core_clk,bus_aggr_clk,iface_clk,core_clk_unipro,ref_clk
 # Without a verified hold, releasing the boot votes breaks UFS on resume.
 if [ "$already_held" = 0 ] && ! dmesg | grep -q 'icc_hold: holding [1-9][0-9]* paths (tag 3)'; then
     echo "icc_hold holds no UFS path; boot votes NOT released" >&2; exit 1

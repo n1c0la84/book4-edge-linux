@@ -251,24 +251,57 @@ Both remaining `7.3.4-book4p` checks ran on 21 December (14 h 17 min uptime):
 - **Promotion:** Fast-forwarded `book4/7.3` to `4cc0784c85b8` (bringing in
   `296fc4f59a33`, `5e294c54eae0` and `4cc0784c85b8`), packaged
   `linux-book4 7.3.4-9` + `linux-book4-headers 7.3.4-9`, and synced
-  `/var/lib/book4-repo` (pending user install, `linux-book4p` removal and
-  reboot).
+  `/var/lib/book4-repo`.
+
+### Awake `4224 MHz` DDR floor root causes and fixes, 21 December
+
+Booted on `7.3.4-book4 #9` (`0 ms` polling, `0` CPUCP IRQs),
+`book4-ddr-floor-check.sh` isolated both awake DDR floor causes:
+
+1. **`icc_hold` (`SH1` + `MC0` `INT_MAX`):** `cmd-db` showed `SH0` (LLCC)
+   and `SH1` (GEM NOC, held by `cpu-ufs` even under `index=1`) share
+   VCD `1`, pulling `MC0` (DDR) to `4224 MHz`. Unloading `icc_hold` for
+   `15 s` while awake dropped `4224 MHz` from `100.00%` to `4.89%` and
+   scaled across 8 bins (`768–4224 MHz`, `0` CPUCP IRQs). Added
+   `suspend_only=1` (`PM_SUSPEND_PREPARE`/`PM_POST_SUSPEND` notifier) to
+   `tools/power/icc-hold/icc_hold.c` and verified with a 2-min battery
+   lid nap (`raised 2 path(s)` → `1.080 s` resume → `released 2 path(s)`,
+   `~99.2%` CXSD/DDR, `2` CX / `1` APSS, `book4-resume-check: ok`, all
+   14 `icc-hold` entries `0/0` after wake). Wired `suspend_only=1` (with
+   fallback) into `userspace/standby/book4-el2-sleep` and
+   `install/el2/sleep-setup.sh`.
+2. **`3d00000.gpu` stale APSS boot vote (`a6xx_gmu.c`):** Even with
+   `icc_hold` unloaded and `GPU cur_freq = 300 MHz`, `3d00000.gpu` held
+   `peak = 8,171,875` kB/s (`2092 MHz` DDR for `87.07%` of the window,
+   GPU `97.05%` active). In `a6xx_gmu_resume()`, `a6xx_gmu_set_initial_bw()`
+   places an APSS OPP vote via `dev_pm_opp_set_opp()`, then
+   `a6xx_gmu_set_initial_freq()` delegates bandwidth voting to GMU HFI
+   (`bw_index != 0` on X1-85 `SH0`/`MC0`/`ACV`) and skips updating or
+   clearing the APSS vote until runtime suspend. Committed `b87206c789c2`
+   on `book4/7.3` to call `dev_pm_opp_set_opp(&gpu->pdev->dev, NULL)`
+   once GMU HFI takes over (and in `disable_irq:`), packaged
+   `linux-book4 7.3.4-10` + `linux-book4-headers 7.3.4-10` + `book4-edge`,
+   and synced `/var/lib/book4-repo`.
 
 ## Remaining checks
 
-The three `book4/7.3-memlat` commits are now merged on `book4/7.3` at
-`4cc0784c85b8`:
+The three `book4/7.3-memlat` commits are merged on `book4/7.3` at
+`4cc0784c85b8`, and the `a6xx_gmu.c` stale boot-vote fix is at
+`b87206c789c2`:
 
 - `296fc4f59a33` pauses remote devfreq accounting at zero and resamples
   on restart to avoid crediting the unobserved gap to a stale vote.
 - `5e294c54eae0` starts SCMI memlat with periodic host polling off.
 - `4cc0784c85b8` links RPMh stats to AOSS QMP.
+- `b87206c789c2` drops the temporary GPU APSS boot bandwidth vote once
+  GMU HFI takes over.
 
 Open follow-ups:
-- Isolate what holds hardware DDR at `4224 MHz` (`CP 10`) while awake
-  even with `ufs-ddr` released (`icc_hold`'s `SH1`/`CN0` `INT_MAX` vote
-  vs `3d00000.gpu` / another RPMh client) by briefly unloading `icc_hold`
-  while awake and inspecting `ddr_stats` and active `ebi` voters.
+- After rebooting into `7.3.4-book4 #10`, verify `icc-hold` and
+  `3d00000.gpu` are both `0/0` in `interconnect_summary` while awake and
+  measure quiet awake `ddr_stats` + battery wattage. (Minor remaining
+  floor after both fixes: `a600000.usb`/`a800000.usb` `2,500,000` kB/s
+  → `768 MHz`.)
 - The existing `memlat-test.py --quick --ddr-stats` requires a 2 ms
   starting point and restores 2 ms, so it cannot run directly on the
   0 ms default. Use `--probe-ddr` alone for a read-only counter check.

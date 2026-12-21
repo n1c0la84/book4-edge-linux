@@ -21,12 +21,12 @@ _suffix=${BOOK4_SUFFIX:--book4}
 _tree=${BOOK4_TREE:-$HOME/src/linux-book4}
 _repo() { cd "$startdir/../.." && pwd; }
 _dtb=x1e80100-samsung-galaxy-book4-edge-14.dtb
-_commit=4cc0784c85b83d6155364b5ffcc6ac21d433a2ef   # book4/7.3
+_commit=b87206c789c20a10783a7f11e41b87f1afab54fe   # book4/7.3
 
 pkgbase=linux${_suffix}
 pkgname=("linux${_suffix}" "linux${_suffix}-headers")
 pkgver=7.3.4
-pkgrel=9
+pkgrel=10
 pkgdesc="Samsung Galaxy Book4 Edge kernel (Anatase 7.3 + book4 patches)"
 arch=(aarch64)
 url="https://github.com/n1c0la84/linux-book4-edge"

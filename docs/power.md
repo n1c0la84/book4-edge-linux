@@ -48,6 +48,16 @@ CPU4 copy `57.32 GB/s`, `0` mailbox IRQs). The remaining `4224 MHz`
 awake floor is parked as a follow-up. `book4/7.3-memlat` (`4cc0784c85b8`)
 was fast-forwarded onto `book4/7.3` and packaged as `linux-book4 7.3.4-9`.
 
+Later on 21 December (see
+[memlat-handoff.md](memlat-handoff.md#awake-4224-mhz-ddr-floor-root-causes-and-fixes-21-december)),
+unloading `icc_hold` on `7.3.4-book4 #9` dropped `4224 MHz` from
+`100.00%` to `4.89%` (`87.07%` at `2092 MHz` due to a stale
+`3d00000.gpu` APSS boot vote of `8,171,875` kB/s). `icc_hold`
+`suspend_only=1` passed a 2-min battery lid nap (`1.080 s` resume,
+`~99.2%` CXSD/DDR, `book4-resume-check: ok`, all 14 `icc-hold` nodes
+`0/0` after wake) and was wired into `book4-el2-sleep`; `a6xx_gmu.c`
+fix `b87206c789c2` was packaged in `linux-book4 7.3.4-10`.
+
 ## December 17 diagnostic audit
 
 ### Overnight baseline after ambient-light fix, 17–18 December
