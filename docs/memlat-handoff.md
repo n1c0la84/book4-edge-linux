@@ -297,11 +297,22 @@ The three `book4/7.3-memlat` commits are merged on `book4/7.3` at
   GMU HFI takes over.
 
 Open follow-ups:
-- After rebooting into `7.3.4-book4 #10`, verify `icc-hold` and
-  `3d00000.gpu` are both `0/0` in `interconnect_summary` while awake and
-  measure quiet awake `ddr_stats` + battery wattage. (Minor remaining
-  floor after both fixes: `a600000.usb`/`a800000.usb` `2,500,000` kB/s
-  → `768 MHz`.)
+- **Verified post-reboot on `7.3.4-book4 #10` (21 December):** `icc_hold`
+  loaded `holding 2 paths (tag 3) [suspend-only]` + `holding 5 clocks`,
+  `ddr`/`llcc`/`ddr-qos` stayed at `0 ms` (`0` CPUCP mailbox IRQs), and
+  with `GPU runtime_status=active, cur_freq=300 MHz`, `interconnect_summary`
+  showed both `icc-hold` and `3d00000.gpu` at `avg=0 peak=0` on `ebi` and
+  `qns_llcc`. First-minute 20 s awake `qcom_stats/ddr_stats` sample
+  (`CPU 1.44%`, `GPU 7.16%`, `29%` brightness, `0` mailbox IRQs) spent
+  **`85.20%` at `768 MHz`**, `0.42%` at `1555 MHz`, `1.79%` at `1708 MHz`,
+  `2.51%` at `2092 MHz`, `2.12%` at `2736 MHz`, `0.01%` at `3187 MHz`,
+  `0.48%` at `3686 MHz`, and `7.48%` at `4224 MHz`; battery `mean 5.868 W`,
+  `med 5.113 W`, `min 4.000 W` (`max 9.662 W` boot-minute spike).
+  Remaining `768 MHz` floor is `a600000.usb`/`a800000.usb` (`peak 2,500,000`,
+  `power/control=on`). Upstream draft (not sent):
+  `docs/upstream-drafts/2026-12-a6xx-gmu-initial-bw.patch`.
+- Repeat a settled quiet awake wattage sample once desired, and consider
+  investigating `a600000.usb`/`a800000.usb` runtime PM (`768 → 547 MHz`).
 - The existing `memlat-test.py --quick --ddr-stats` requires a 2 ms
   starting point and restores 2 ms, so it cannot run directly on the
   0 ms default. Use `--probe-ddr` alone for a read-only counter check.
