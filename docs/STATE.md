@@ -7,6 +7,11 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**21 December 2026 — [memlat checks passed and promoted to daily `linux-book4 7.3.4-9`](memlat-handoff.md#validation-and-promotion-21-december).**
+- Check 1A (`0 → 2 → 0 ms` `trans_stat`) passed: after 14 h 17 min at `0 ms`, switching to `2 ms` started at `1/0/0 ms` (no gap credited), counted `5009/5010/5011 ms` (`101/39/23` transitions, `430.7` mailbox IRQ/s) over `5.010 s`, and held exact `0 ms` / `0` transitions / `0` mailbox IRQs across `10 s` paused (including a `56.87 GB/s` copy) and all `45 s` of Check 1B.
+- Check 1B (`qcom_stats/ddr_stats`) found hardware DDR pinned at `100.00%` `4224 MHz` (`CP 10`, `0` transitions) during both `30 s` quiet idle and `10 s` load. `interconnect_summary` showed `icc-hold` (`tag 3`, `INT_MAX`) on `ebi`/`qns_llcc`/`qns_gemnoc_sf`/`qnm_aggre1_noc`/`qhs_ufs_mem_cfg`; a reversible A1/B/A2 reload with `icc_hold index=1` (`cpu-ufs` + 5 UFS clocks) cleared `ebi`/`qns_llcc` to `16,500,000` kB/s peak yet DDR remained `100.00%` `4224 MHz` (`A1 med 5.071 W`, `B med 5.647 W`, `A2 med 5.049 W`, 22% brightness, VNC active; `10 s` CPU4 copy `57.32 GB/s`, `0` mailbox IRQs). Remaining `4224 MHz` awake floor (`SH1`/`CN0` `INT_MAX` vs GPU/other RPMh client) parked as next awake-power follow-up.
+- Fast-forwarded `book4/7.3` to `4cc0784c85b8` and pushed (`88130f540f67..4cc0784c85b8`). Built `linux-book4 7.3.4-9` + `linux-book4-headers 7.3.4-9` and synced `/var/lib/book4-repo` (ready for user install via `bash ~/book4-install-734-9.sh`, `linux-book4p` removal, and reboot).
+
 **21 December 2026 — [first book4p overnight result](power.md#book4p-overnight-sleep-2021-december).**
 - On battery for 12 h 30 min with both radios on, `7.3.4-book4p` used 604 mAh (9.69 Wh, 0.775 W). Mean current was 48.3 mA versus 48.1 mA on daily. The lower starting voltage accounts for the apparent watt reduction. No demonstrated standby saving.
 - CXSD and DDR each reached 99.995%, with 14 CX entries and one APSS entry. Device resume took 1.141 s, Wi-Fi regained its lease in 13 s and the resume check passed. All three buses stayed at 0 ms with zero mailbox interrupts over 30 s. No settings changed.

@@ -32,6 +32,22 @@ address warning was logged through 09:29.
 At 09:28:36–09:29:06 the CPUCP mailbox count held at 249. DDR, LLCC and
 DDR-QoS still had 0 ms intervals, zero accounting time and zero transitions.
 
+Follow-up validation on 21 December (see
+[memlat-handoff.md](memlat-handoff.md#validation-and-promotion-21-december))
+passed the `0 → 2 → 0 ms` `trans_stat` check (`1/0/0 ms` on resume,
+`5009/5010/5011 ms` during `5.010 s` at `2 ms`, exact `0 ms` / `0` IRQs
+after pause). QMP `ddr_stats` showed hardware DDR pinned at `100.00%`
+`4224 MHz` (`CP 10`, `0` transitions) during both quiet idle and load.
+`interconnect_summary` showed `icc-hold` (`tag 3`, `INT_MAX`) on `ebi`,
+`qns_llcc`, `qns_gemnoc_sf`, `qnm_aggre1_noc` and `qhs_ufs_mem_cfg`; a
+reversible A1/B/A2 reload with `index=1` (`cpu-ufs` only) cleared
+`icc-hold` from `ebi`/`qns_llcc` (peak fell to `16,500,000` kB/s) but
+left DDR at `100.00%` `4224 MHz` with no wattage drop (`A1 med 5.071 W`,
+`B med 5.647 W`, `A2 med 5.049 W` at 22% brightness, VNC active; `10 s`
+CPU4 copy `57.32 GB/s`, `0` mailbox IRQs). The remaining `4224 MHz`
+awake floor is parked as a follow-up. `book4/7.3-memlat` (`4cc0784c85b8`)
+was fast-forwarded onto `book4/7.3` and packaged as `linux-book4 7.3.4-9`.
+
 ## December 17 diagnostic audit
 
 ### Overnight baseline after ambient-light fix, 17–18 December

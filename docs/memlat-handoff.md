@@ -214,24 +214,64 @@ local Book4 DTB. Sorted decompilation showed only this added property. It
 has not been booted as an overlay. The test kernel included the property
 directly in `hamoa.dtsi`.
 
+## Validation and promotion, 21 December
+
+Both remaining `7.3.4-book4p` checks ran on 21 December (14 h 17 min uptime):
+
+- **Check 1A (`0 → 2 → 0 ms` `trans_stat`):** Confirmed `296fc4f59a33`.
+  After 14 h 17 min at `0 ms`, switching `0 → 2 ms` started at
+  `1 / 0 / 0 ms` (no unobserved gap credited). Over `5.010 s` at `2 ms`
+  (`2 s` idle + `1 s` copy + `2 s` idle), `trans_stat` recorded
+  `5009 / 5010 / 5011 ms` across `101 / 39 / 23` transitions
+  (`430.7` CPUCP mailbox IRQ/s). Switching `2 → 0 ms` flushed
+  `2 / 1 / 0 ms` and held exact `0 ms`, `0` transitions and `0` mailbox
+  IRQs across `10 s` paused (including a `56.87 GB/s` `1 s` copy) and all
+  `45 s` of Check 1B. (Check 1A's `2 ms` copy dipped to `23.26 GB/s` and
+  Check 1B's unpinned `0 ms` copy to `21.42 GB/s`, matching the earlier
+  transient dips seen at both intervals; the pinned CPU4 copy below hit
+  `57.32 GB/s`.)
+- **Check 1B (`qcom_stats/ddr_stats` and awake `4224 MHz` DDR floor):**
+  Over `30.000 s` quiet idle (`CPU 1.15%`, `GPU 19.97%`, `0` mailbox IRQs)
+  and `10.005 s` load, `ddr_stats` stayed `100.00%` at `4224 MHz` (`CP 10`,
+  `0` transitions; `0xd0` LPM `100%`, `19.203 MHz` implied XO clock).
+  `/sys/kernel/debug/interconnect/interconnect_summary` showed `icc-hold`
+  (`tag 3`, `peak 2,147,483,647`) on `ebi` (`MC0`/DDR + `ACV`), `qns_llcc`
+  (`SH0`), `qns_gemnoc_sf` (`SN0`), `qnm_aggre1_noc` (`SN2`) and
+  `qhs_ufs_mem_cfg` (`CN0`). A reversible live A1/B/A2 check reloading
+  `icc_hold` with `index=1` (`cpu-ufs` + 5 UFS clocks, releasing
+  `ufs-ddr`) cleared `icc-hold` from `ebi` and `qns_llcc` (peak fell to
+  `16,500,000` kB/s), yet `ddr_stats` still stayed `100.00%` `4224 MHz`
+  (`0` transitions) over `30.334 s` quiet (`CPU 0.90%`, `GPU 19.28%`, `0`
+  mailbox IRQs) with no wattage drop (`A1 med 5.071 W`, `B med 5.647 W`,
+  `A2 med 5.049 W` at 22% brightness, VNC active). A `10 s` CPU4-pinned
+  copy hit `57.32 GB/s` (`4012 MHz` CPU4, `ddr 4224 / llcc 1066 /
+  ddr-qos 100`, `0` mailbox IRQs). Original 2-path `icc_hold` was restored.
+  The remaining `4224 MHz` awake DDR floor (`icc_hold`'s `SH1`/`CN0`
+  `INT_MAX` vs GPU/other RPMh client) is tracked as a separate follow-up.
+- **Promotion:** Fast-forwarded `book4/7.3` to `4cc0784c85b8` (bringing in
+  `296fc4f59a33`, `5e294c54eae0` and `4cc0784c85b8`), packaged
+  `linux-book4 7.3.4-9` + `linux-book4-headers 7.3.4-9`, and synced
+  `/var/lib/book4-repo` (pending user install, `linux-book4p` removal and
+  reboot).
+
 ## Remaining checks
 
-Keep the daily kernel at 2 ms. The 18–19 December radios-off overnight
-[baseline](power.md#radios-off-overnight-sleep-1819-december) is complete.
-The test branch adds three changes on top of `88130f540f67`:
+The three `book4/7.3-memlat` commits are now merged on `book4/7.3` at
+`4cc0784c85b8`:
 
 - `296fc4f59a33` pauses remote devfreq accounting at zero and resamples
   on restart to avoid crediting the unobserved gap to a stale vote.
 - `5e294c54eae0` starts SCMI memlat with periodic host polling off.
 - `4cc0784c85b8` links RPMh stats to AOSS QMP.
 
-The second boot confirmed paused accounting at the 0 ms default.
-Still check that `trans_stat` time resumes at 2 ms without counting the
-gap and pauses again on return to zero. Repeat DDR residency measurements
-over longer quiet and loaded intervals. The existing `memlat-test.py --quick --ddr-stats`
-requires a 2 ms starting point and restores 2 ms. It cannot run directly
-on the test kernel's 0 ms default. Use `--probe-ddr` alone for a read-only
-counter check at either default.
+Open follow-ups:
+- Isolate what holds hardware DDR at `4224 MHz` (`CP 10`) while awake
+  even with `ufs-ddr` released (`icc_hold`'s `SH1`/`CN0` `INT_MAX` vote
+  vs `3d00000.gpu` / another RPMh client) by briefly unloading `icc_hold`
+  while awake and inspecting `ddr_stats` and active `ebi` voters.
+- The existing `memlat-test.py --quick --ddr-stats` requires a 2 ms
+  starting point and restores 2 ms, so it cannot run directly on the
+  0 ms default. Use `--probe-ddr` alone for a read-only counter check.
 
 ## Repository history
 
