@@ -1,69 +1,46 @@
-# DRAFT, not sent. Plain-text patch for git send-email / b4.
-# Before sending (see the checklist at the end), remove these # lines.
+# SENT 2026-12-21 via git send-email (smtp.gmail.com).
+# Message-ID: <20261221111526.12324-1-nicola084@gmail.com>
+#
+# Note: The main stale boot-time BW vote cleanup (our 7.3.4 backport
+# b87206c789c2) was already merged upstream in drm/msm msm-next as
+# 0989920b ("drm/msm/a6xx: Fix stale boot up BW vote"). This submission
+# was narrowed against msm-next to the missing disable_irq error-unwind
+# cleanup.
 #
 # To:  Rob Clark <robin.clark@oss.qualcomm.com>
 #      Sean Paul <sean@poorly.run>
 #      Konrad Dybcio <konradybcio@kernel.org>
 #      Akhil P Oommen <akhilpo@oss.qualcomm.com>
 # Cc:  Dmitry Baryshkov <lumag@kernel.org>
-#      Neil Armstrong <neil.armstrong@linaro.org>
+#      Jie Zhang <jie.zhang@oss.qualcomm.com>
 #      linux-arm-msm@vger.kernel.org
 #      dri-devel@lists.freedesktop.org
 #      freedreno@lists.freedesktop.org
 #      linux-kernel@vger.kernel.org
-# (MAINTAINERS: "DRM DRIVER for Qualcomm Adreno GPUs")
 
-Subject: [PATCH] drm/msm/a6xx: drop APSS boot bandwidth vote once GMU HFI takes over
+From: Nicola Nicodemo <nicola084@gmail.com>
+Subject: [PATCH] drm/msm/a6xx: clear initial bandwidth vote on GMU resume failure
 
-On platforms where GMU handles DDR/LLCC bandwidth voting via HFI
-(info->bcms && gmu->nr_gpu_bws > 1), a6xx_gmu_resume() still calls
-a6xx_gmu_set_initial_bw() to place a temporary APSS interconnect vote
-for gmu->gpu_freqs[gmu->current_perf_index] via dev_pm_opp_set_opp()
-before starting the GMU firmware.
+a6xx_gmu_resume() calls a6xx_gmu_set_initial_bw() to place an APSS
+interconnect vote via dev_pm_opp_set_opp() before booting the GMU
+firmware. If a6xx_gmu_fw_start() or a6xx_hfi_start() subsequently
+fails and jumps to disable_irq, a6xx_gmu_pm_resume() returns the error
+directly without calling a6xx_gmu_stop(), leaving the boot bandwidth
+vote pinned.
 
-Right afterward, a6xx_gmu_set_initial_freq() calls a6xx_gmu_set_freq(),
-which delegates bandwidth voting to a6xx_hfi_set_freq() and skips
-dev_pm_opp_set_opp() whenever bw_index is non-zero. Because the APSS
-boot vote is never cleared until a6xx_gmu_stop() calls
-dev_pm_opp_set_opp(&gpu->pdev->dev, NULL) on runtime suspend, the
-initial OPP's bandwidth vote stays pinned on ebi/qns_llcc for the
-entire active period even after the GPU scales down to its lowest OPP.
+Clear the vote with dev_pm_opp_set_opp(&gpu->pdev->dev, NULL) in the
+disable_irq error path of a6xx_gmu_resume(), matching a6xx_gmu_stop().
 
-On a Samsung Galaxy Book4 Edge 14" (X1E80100, Adreno X1-85 0x43050c01)
-with GPU cur_freq at 300 MHz, 3d00000.gpu stayed stuck voting
-8,171,875 kB/s peak (the 687 MHz OPP) in interconnect_summary, keeping
-DDR at 2092 MHz for 87.07% of a 15 s idle window (768 MHz: 3.60%).
-
-Drop the temporary APSS boot vote once GMU HFI takes over (and in the
-disable_irq error unwind path of a6xx_gmu_resume()). After this change,
-3d00000.gpu reports avg=0 peak=0 on ebi and qns_llcc while GPU is
-active at 300 MHz, and DDR residency over a 20 s awake window shifted
-to 85.20% at 768 MHz (2092 MHz: 2.51%).
-
+Fixes: fcf9d0b7d2f5 ("drm/msm/a6xx: Add support for an interconnect path")
 Signed-off-by: Nicola Nicodemo <nicola084@gmail.com>
 ---
- drivers/gpu/drm/msm/adreno/a6xx_gmu.c | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+ drivers/gpu/drm/msm/adreno/a6xx_gmu.c | 1 +
+ 1 file changed, 1 insertion(+)
 
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
-index 6d49c51df1a2..da3f55a53cfe 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
-@@ -1380,11 +1380,21 @@ int a6xx_gmu_resume(struct a6xx_gpu *a6xx_gpu)
- 	/* Set the GPU to the current freq */
- 	a6xx_gmu_set_initial_freq(gpu, gmu);
- 
-+	/*
-+	 * When GMU handles DDR/LLCC bandwidth voting via HFI, drop the
-+	 * temporary APSS boot vote set by a6xx_gmu_set_initial_bw() so it
-+	 * does not pin DDR/LLCC while GMU scales down.
-+	 */
-+	if (!gmu->legacy && adreno_gpu->info->a6xx &&
-+	    adreno_gpu->info->a6xx->bcms && gmu->nr_gpu_bws > 1)
-+		dev_pm_opp_set_opp(&gpu->pdev->dev, NULL);
-+
- 	return 0;
- 
+@@ -1411,6 +1411,7 @@ int a6xx_gmu_resume(struct a6xx_gpu *a6xx_gpu)
  disable_irq:
  	disable_irq(gmu->gmu_irq);
  	a6xx_rpmh_stop(gmu);
@@ -73,14 +50,3 @@ index 6d49c51df1a2..da3f55a53cfe 100644
  rpm_put:
 -- 
 2.50.0
-
-# Pre-send checklist:
-# - Rebase onto drm-msm-next / linux-next and re-check line context.
-# - Look up the exact Fixes: SHA for Neil Armstrong's GMU bandwidth voting
-#   commit on drm-msm-next / linux-next and add Cc: stable@vger.kernel.org
-#   if appropriate.
-# - Verify whether a6xx_gmu_set_freq() can ever return early on bw_index == 0
-#   (e.g. if the initial OPP has zero peak bw) and whether the guard should
-#   also check !suspended or match info->bcms directly.
-# - Strip # lines, run scripts/checkpatch.pl --strict, and send via
-#   git send-email or b4 (never automatically).

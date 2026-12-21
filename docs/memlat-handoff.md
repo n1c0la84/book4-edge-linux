@@ -309,8 +309,13 @@ Open follow-ups:
   `0.48%` at `3686 MHz`, and `7.48%` at `4224 MHz`; battery `mean 5.868 W`,
   `med 5.113 W`, `min 4.000 W` (`max 9.662 W` boot-minute spike).
   Remaining `768 MHz` floor is `a600000.usb`/`a800000.usb` (`peak 2,500,000`,
-  `power/control=on`). Upstream draft (not sent):
-  `docs/upstream-drafts/2026-12-a6xx-gmu-initial-bw.patch`.
+  `power/control=on`). Upstream `drm/msm` `msm-next` already carries the
+  main boot BW cleanup (`0989920b`, making `b87206c789c2` a `7.3.4`
+  backport); narrowed the submission to the missing `disable_irq:`
+  error-unwind cleanup and sent `[PATCH] drm/msm/a6xx: clear initial
+  bandwidth vote on GMU resume failure` via `git send-email`
+  (`<20261221111526.12324-1-nicola084@gmail.com>`,
+  `docs/upstream-drafts/2026-12-a6xx-gmu-initial-bw.patch`).
 - Repeat a settled quiet awake wattage sample once desired, and consider
   investigating `a600000.usb`/`a800000.usb` runtime PM (`768 → 547 MHz`).
 - The existing `memlat-test.py --quick --ddr-stats` requires a 2 ms
