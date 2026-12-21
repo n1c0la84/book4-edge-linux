@@ -58,6 +58,21 @@ unloading `icc_hold` on `7.3.4-book4 #9` dropped `4224 MHz` from
 `0/0` after wake) and was wired into `book4-el2-sleep`; `a6xx_gmu.c`
 fix `b87206c789c2` was packaged in `linux-book4 7.3.4-10`.
 
+A follow-up A1/B/A2 runtime-PM check on `a600000.usb`/`a800000.usb`
+(`7.3.4-book4 #10`, `28%` brightness) dropped DDR from `768 MHz`
+(`88.3%`/`89.3%`) to `547 MHz` (`84.2%`, `0` mailbox IRQs) with both
+controllers runtime-suspended (`30.1 s` each), but showed no watt win
+(`B med 4.592 W` at `GPU 10.85%` vs `A2 med 4.419 W` at `GPU 6.66%`) and
+logged `port-1 HS-PHY not in L2`, so `power/control=on` stays. The
+settled A1/A2 baselines confirm `7.3.4-book4 #10` draws `med 4.42–4.53 W`
+(`min 4.12 W`) at `28%` brightness. For standby isolation, live
+`regulator_summary` confirmed `vreg_l12b_1p2` (`use=1 open=0`),
+`vreg_l7b_2p8` (`use=1 open=2`, both `6-0036` camera supplies `0`,
+pinning `vreg_bob2` `fast`) and `VREG_MISC_3P3` (`use=2 open=1`,
+`0-005d-vdd`) are held only by `regulator-always-on`; staged reversible
+Limine helper `tools/power/standby-rails-test.sh` to drop those three
+properties for a nap check and overnight sleep.
+
 ## December 17 diagnostic audit
 
 ### Overnight baseline after ambient-light fix, 17–18 December
