@@ -1,15 +1,19 @@
 # State
 
-**Memlat handoff and roadmap: [memlat-handoff.md](memlat-handoff.md)** (20 December 2026).
+**Memlat handoff and roadmap: [memlat-handoff.md](memlat-handoff.md)** (21 December 2026).
 
 **Start here: [ROADMAP.md](ROADMAP.md)** (17 November 2026): the single list of
 what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**21 December 2026 — [first book4p overnight result](power.md#book4p-overnight-sleep-2021-december).**
+- On battery for 12 h 30 min with both radios on, `7.3.4-book4p` used 604 mAh (9.69 Wh, 0.775 W). Mean current was 48.3 mA versus 48.1 mA on daily. The lower starting voltage accounts for the apparent watt reduction. No demonstrated standby saving.
+- CXSD and DDR each reached 99.995%, with 14 CX entries and one APSS entry. Device resume took 1.141 s, Wi-Fi regained its lease in 13 s and the resume check passed. All three buses stayed at 0 ms with zero mailbox interrupts over 30 s. No settings changed.
+
 **20 December 2026 — [book4p battery nap and Wi-Fi reconnection](memlat-handoff.md#second-test-boot-20-december).**
 - 19:33:14–19:38:26, both radios on. CXSD and DDR each reached 99.1% with two CX entries and one APSS entry. Devices resumed in 1.094 s. The home profile regained the same lease at 19:38:39 without conflict. The reader and DSP check passed.
-- Polling stayed off across resume. The copy test reached 55.57 GB/s with 0.0 CPUCP IRQ/s. The five-minute 4.27 W estimate is too short for comparison. Next measure overnight on battery with both radios on, leaving the charger disconnected until the delayed report. No settings changed.
+- Polling stayed off across resume. The copy test reached 55.57 GB/s with 0.0 CPUCP IRQ/s. The five-minute 4.27 W estimate is too short for comparison. No settings changed.
 
 **20 December 2026 — [second book4p boot](memlat-handoff.md#second-test-boot-20-december).**
 - At 19:27 the home profile automatically used the Windows MAC on `7.3.4-book4p` and received the same IPv4 lease as the daily kernel. No conflict through 19:30.

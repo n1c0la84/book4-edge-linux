@@ -1,6 +1,6 @@
 # Qualcomm memory polling investigation handoff
 
-Updated 20 December 2026. Scope is Linux power diagnostics and Qualcomm
+Updated 21 December 2026. Scope is Linux power diagnostics and Qualcomm
 X1E80100/Hamoa memlat behavior on the Samsung Galaxy Book4 Edge 14-inch.
 
 ## Machine and scope
@@ -105,7 +105,10 @@ All three intervals and accounting totals remained zero after the copy.
 The logger estimated 22 mAh and 4.27 W over 312 seconds. Its correction
 for the first minute awake uses a single current sample. On this short
 a sleep, uncertainty in that correction can strongly affect the result.
-Use an overnight battery run for comparison with the radios-on baseline.
+The [20–21 December overnight run](power.md#book4p-overnight-sleep-2021-december)
+gave 0.775 W with 48.3 mA mean current, close to the daily kernel's
+48.1 mA. The lower starting voltage explains the lower watt estimate.
+All three polling intervals remained at zero after wake.
 
 ## Architecture and consumers
 

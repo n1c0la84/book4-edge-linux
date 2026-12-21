@@ -1,5 +1,37 @@
 # Power: suspend drain
 
+## Book4p overnight sleep, 20–21 December
+
+The first overnight battery run on `7.3.4-book4p` ran from 20:42:12 to
+09:12:26 (12 h 30 min 14 s). Both runs below used `el2-sleep`, Wi-Fi
+and Bluetooth on, and three discharging readings. The logger corrects
+charge loss for the first minute awake.
+
+| Night | Kernel | Charge lost | Mean current | Estimated energy | Mean power | CX / APSS entries |
+|---|---|---:|---:|---:|---:|---:|
+| 17–18 Dec | Daily | 548 mAh | 48.1 mA | 9.25 Wh | 0.811 W | 13 / 1 |
+| 20–21 Dec | Test | 604 mAh | 48.3 mA | 9.69 Wh | 0.775 W | 14 / 1 |
+
+The logger multiplies charge loss by the voltage at suspend. The reported
+figures imply about 16.87 V on the daily run and 16.04 V on the test run.
+The last awake samples before sleep showed 100% and 84% respectively.
+The first available sample after the test was 62% at 09:15. The lower
+starting voltage accounts for the 36 mW difference within rounding.
+These nights show similar charge loss per hour and do not establish a
+standby saving from disabling host polling.
+
+CXSD and DDR each covered 99.995% of the test interval. AOSD stayed off.
+Device resume took 1.141 s. The light sensor was released and reclaimed,
+both DSPs were attached and the fingerprint and DSP check passed. The
+usual USB and PCIe L2 warnings recurred. No EC `-13`, CDSP crash or
+Wi-Fi translation fault appeared. Wi-Fi regained the same lease at
+09:12:39, 13 seconds after suspend exit. A reason-7 deauthentication at
+09:17:09 was followed by reassociation in the same second. No duplicate
+address warning was logged through 09:29.
+
+At 09:28:36–09:29:06 the CPUCP mailbox count held at 249. DDR, LLCC and
+DDR-QoS still had 0 ms intervals, zero accounting time and zero transitions.
+
 ## December 17 diagnostic audit
 
 ### Overnight baseline after ambient-light fix, 17–18 December
