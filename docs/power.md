@@ -1,5 +1,51 @@
 # Power: suspend drain
 
+## Standby rails overnight sleep, 21–22 December
+
+The `[el2-nomisc]` test boot (`/boot/EFI/Linux/test-standby-rails-el2.efi`
+from `tools/power/standby-rails-test.sh`) dropped `regulator-always-on`
+from `VREG_MISC_3P3`, `vreg_l7b_2p8` and `vreg_l12b_1p2` on `7.3.4-book4 #10`.
+Before sleep, `regulator_summary` confirmed `vreg_l12b_1p2` (`use=0`) and
+`vreg_l7b_2p8` (`use=0`, unpinning `vreg_bob2` `use=1`), with
+`VREG_MISC_3P3` at `use=1` (`0-005d-vdd`). A 2-minute battery nap hit
+`cxsd 97.9%`; touchscreen (`/dev/input/event3`) and camera (`cam -c1 -C3`,
+~40 fps then returned to `suspended`) both worked after wake.
+
+The overnight run ran from `2026-12-21T22:20:21` to `2026-12-22T08:37:31`
+(`617 min` / `10 h 17 min`, `100% → 85%`, `el2-sleep`, `bluetooth:on
+wlan:on`):
+
+| Night | Kernel / DT | Charge lost | Mean current | Estimated energy | Mean power | CX / APSS entries |
+|---|---|---:|---:|---:|---:|---:|
+| 17–18 Dec | Daily (`7.3.4-book4`) | 548 mAh | 48.1 mA | 9.25 Wh | 0.811 W | 13 / 1 |
+| 20–21 Dec | Test (`7.3.4-book4p`) | 604 mAh | 48.3 mA | 9.69 Wh | 0.775 W | 14 / 1 |
+| 21–22 Dec | Test (`[el2-nomisc]`) | 432 mAh | 42.0 mA | 7.28 Wh | 0.708 W | 12 / 1 |
+
+At the same `100%` starting state (`16.86 V` implied vs `16.87 V` on
+17–18 Dec), dropping the three rails cut standby draw by **`−6.1 mA`
+(`−12.7%`, `−103 mW`)**. CXSD and DDR each reached `100.0%`, with `12`
+CX entries and `1` APSS entry. Device resume took `1.145 s`,
+`book4-resume-check: ok`, with zero EC `-13`, zero CDSP crashes and zero
+Wi-Fi SMMU faults. `icc_hold suspend_only=1` worked cleanly across 9
+suspends (`ddr`/`llcc`/`ddr-qos` remained at `0 ms`).
+
+Every `[el2-nomisc]` resume logged `i2c_hid_of 0-005d: failed to change
+power setting.` / `i2c_hid_core_pm_resume returns -6` /
+`i2c_hid_get_input: incomplete report` because `VREG_MISC_3P3` now
+powers off in `s2idle` and `touchscreen@5d` lacked
+`post-power-on-delay-ms`. All three rail drops (scoped via
+`/delete-property/ regulator-always-on;` to
+`x1e80100-samsung-galaxy-book4-edge-14.dts`, leaving 15"/16" untouched)
+and `post-power-on-delay-ms = <200>;` on `touchscreen@5d` (matching
+`i2c-hid-of-goodix`'s `10 + 180 ms` power-up delay) were promoted in
+`linux-book4 7.3.4-11` (`book4/7.3` `42867d2fbc39`).
+
+Remaining standby gap vs Windows (`0.11 W`) is `~0.60 W`. Next
+candidates: the four permanently-high camera GPIO hogs (`96`, `99`,
+`221`, `225`) in `x1e80100-samsung-galaxy-book4-edge-14.dts`,
+`VREG_WCN_3P3` (`tlmm 214`, `regulator-always-on`, unreferenced by
+`wcn7850-pmu`), and `vreg_bob1` `audio-codec-vdd-mic-bias`.
+
 ## Book4p overnight sleep, 20–21 December
 
 The first overnight battery run on `7.3.4-book4p` ran from 20:42:12 to
