@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/dts-v1/;
+/plugin/;
+
+/*
+ * Experimental Book4 Edge 14" Option A standby overlay:
+ * 1. Replace the four permanently-high camera GPIO hogs (removed via fdtput -r
+ *    by tools/power/standby-cam-test.sh) with chained regulator-fixed nodes
+ *    under vreg_l7b_2p8 in Windows CAMF_RES_QRD.bin power-on order
+ *    (l7b -> 225 -> 221 -> 99 [1 ms] -> 96 [1 ms]) and reverse power-off order.
+ * 2. Declare vdd-supply (vreg_misc_3p3), vddl-supply (vreg_l15b_1p8) and
+ *    post-power-on-delay-ms = <150> on touchpad@40 (2-0040) so VREG_MISC_3P3
+ *    stays up until both touchscreen@5d and touchpad@40 finish suspending,
+ *    then still powers off in s2idle (neither is a wakeup-source).
+ */
+
+&tlmm {
+	cam_en_225_state: cam-en-225-state {
+		pins = "gpio225";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_shutter_221_state: cam-shutter-221-state {
+		pins = "gpio221";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_vdd_99_state: cam-vdd-99-state {
+		pins = "gpio99";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_vdd_96_state: cam-vdd-96-state {
+		pins = "gpio96";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+};
+
+&{/} {
+	vreg_cam_en_225: regulator-cam-en-225 {
+		compatible = "regulator-fixed";
+		regulator-name = "VREG_CAM_EN_225";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&tlmm 225 0>; /* GPIO_ACTIVE_HIGH */
+		enable-active-high;
+		startup-delay-us = <1000>;
+		pinctrl-0 = <&cam_en_225_state>;
+		pinctrl-names = "default";
+		vin-supply = <&vreg_l7b_2p8>;
+	};
+
+	vreg_cam_shutter_221: regulator-cam-shutter-221 {
+		compatible = "regulator-fixed";
+		regulator-name = "VREG_CAM_SHUTTER_221";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&tlmm 221 0>; /* GPIO_ACTIVE_HIGH */
+		enable-active-high;
+		startup-delay-us = <1000>;
+		pinctrl-0 = <&cam_shutter_221_state>;
+		pinctrl-names = "default";
+		vin-supply = <&vreg_cam_en_225>;
+	};
+
+	vreg_cam_vdd_99: regulator-cam-vdd-99 {
+		compatible = "regulator-fixed";
+		regulator-name = "VREG_CAM_VDD_99";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&tlmm 99 0>; /* GPIO_ACTIVE_HIGH */
+		enable-active-high;
+		startup-delay-us = <1000>;
+		pinctrl-0 = <&cam_vdd_99_state>;
+		pinctrl-names = "default";
+		vin-supply = <&vreg_cam_shutter_221>;
+	};
+
+	vreg_cam_vdd_96: regulator-cam-vdd-96 {
+		compatible = "regulator-fixed";
+		regulator-name = "VREG_CAM_VDD_96";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&tlmm 96 0>; /* GPIO_ACTIVE_HIGH */
+		enable-active-high;
+		startup-delay-us = <1000>;
+		pinctrl-0 = <&cam_vdd_96_state>;
+		pinctrl-names = "default";
+		vin-supply = <&vreg_cam_vdd_99>;
+	};
+};
+
+&cci0_i2c0 {
+	camera@36 {
+		avdd-supply = <&vreg_cam_vdd_99>;
+		dvdd-supply = <&vreg_cam_vdd_96>;
+	};
+};
+
+&i2c13 {
+	touchpad@40 {
+		vdd-supply = <&vreg_misc_3p3>;
+		vddl-supply = <&vreg_l15b_1p8>;
+		post-power-on-delay-ms = <150>;
+	};
+};
