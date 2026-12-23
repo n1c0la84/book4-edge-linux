@@ -1,5 +1,45 @@
 # Power: suspend drain
 
+## Option A (camera regulators and touchpad) overnight sleep, 22–23 December
+
+The Option A test boot (`/boot/EFI/Linux/test-standby-cam-el2.efi` from
+`tools/power/standby-cam-test.sh`) replaced the four permanently-high
+camera GPIO hogs (`96`, `99`, `221`, `225`) with chained `regulator-fixed`
+nodes under `vreg_l7b_2p8` (`l7b → 225 → 221 → 99 → 96`) and declared
+`vdd-supply` (`vreg_misc_3p3`), `vddl-supply` (`vreg_l15b_1p8`) and
+`post-power-on-delay-ms = <150>` on `touchpad@40` (`2-0040`).
+
+Pre- and post-nap `cam -c1 -C3` captured 3 frames (`40.31 / 41.60 fps`
+pre-nap, `37.14 / 45.15 fps` post-nap) and returned `ov02c10` (`6-0036`)
+to `suspended` with `vreg_l7b_2p8` and all four `VREG_CAM_*` rails
+`disabled`. `VREG_MISC_3P3` was cleanly refcounted by both `2-0040-vdd`
+and `0-005d-vdd` while awake.
+
+The overnight run ran from `2026-12-22T21:21:41` to `2026-12-23T07:55:19`
+(`633 min` / `10 h 33 min`, `100% → 84%`, `el2-sleep`, `bluetooth:on
+wlan:on`):
+
+| Night | Setup (`100%` start, radios on) | Duration | Charge lost | Mean current | Mean power | @ `16.86 V` | CX / APSS |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 17–18 Dec | Daily baseline (`7.3.4-book4`) | 684 min | 548 mAh | 48.1 mA | 0.811 W | 0.811 W | 13 / 1 |
+| 21–22 Dec | 3 rails dropped (`7.3.4-11`) | 617 min | 432 mAh | 42.0 mA | 0.708 W | 0.708 W | 12 / 1 |
+| 22–23 Dec | Option A (+cam regs + `touchpad@40`) | 633 min | 429 mAh | 40.7 mA | 0.678 W | 0.686 W | 12 / 1 |
+
+Option A trimmed **`−1.3 mA` (`−3.2%`, `−22 mW` normalized)** beyond
+`7.3.4-11` (`−30 mW` reported at implied `16.67 V`), bringing the
+cumulative saving vs `17–18 Dec` to **`−7.4 mA` (`−15.4%`, `−125 mW`
+normalized)**. CXSD and DDR each hit `100.0%`, resume took `1.145 s`,
+`book4-resume-check: ok`, with **zero** `i2c_hid` errors (`0-005d` and
+`2-0040` spotless across all 8 suspends in 22 h uptime), zero EC `-13`
+and zero CDSP crashes. `icc_hold suspend_only=1` and `0 ms` memlat
+intervals held clean throughout.
+
+Promoted into `linux-book4 7.3.4-12` (`book4/7.3` `7cdfc8f8745f`).
+Remaining standby gap vs Windows (`0.11 W`) is `~0.57 W`. Next targets:
+`VREG_WCN_3P3` (`tlmm 214` → `wcn7850-pmu`, to measure Wi-Fi/BT standby
+draw with radios off) and `vreg_bob1` (pinned in HPM by `wcd938x`
+`vdd-mic-bias`).
+
 ## Standby rails overnight sleep, 21–22 December
 
 The `[el2-nomisc]` test boot (`/boot/EFI/Linux/test-standby-rails-el2.efi`
