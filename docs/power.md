@@ -1,5 +1,40 @@
 # Power: suspend drain
 
+## Option B (VREG_WCN_3P3) isolation sleep, 27 December
+
+The Option B test boot (`/boot/EFI/Linux/test-standby-wcn-el2.efi` from
+`tools/power/standby-wcn-test.sh`) removed `regulator-always-on` from
+`VREG_WCN_3P3` (keeping `regulator-boot-on`) and wired it through
+`vreg_wcn_0p95`/`vreg_wcn_1p9` into `wcn7850-pmu`. Both radios-ON and
+BT-blocked short naps recovered cleanly (`1.146 s` / `1.139 s` resume;
+`hci0` re-initialized cleanly after `rfkill unblock bluetooth`).
+
+With Bluetooth blocked (`bluetooth:off wlan:on`, cutting `VREG_WCN_3P3`
+in `s2idle`), the afternoon sleep ran from `2026-12-27T13:06:12` to
+`17:31:13` (`265 min` / `4 h 25 min`):
+
+| Run | Setup | Duration | Charge lost | Mean current | Mean power | @ `16.86 V` | CX / APSS |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 17–18 Dec | Daily baseline (`7.3.4-book4`) | 684 min | 548 mAh | 48.1 mA | 0.811 W | 0.811 W | 13 / 1 |
+| 21–22 Dec | 3 rails dropped (`7.3.4-11`) | 617 min | 432 mAh | 42.0 mA | 0.708 W | 0.708 W | 12 / 1 |
+| 22–23 Dec | Option A (`7.3.4-12`, cam regs + `touchpad@40`) | 633 min | 429 mAh | 40.7 mA | 0.678 W | 0.686 W | 12 / 1 |
+| 27 Dec | Option B (`VREG_WCN_3P3` off, BT blocked) | 265 min | 170 mAh | 38.5 mA | 0.637 W | 0.649 W | 206 / 1 |
+
+Option B trimmed **`−2.2 mA` (`−5.3%`, `−37 mW` normalized)** beyond
+Option A (`−9.6 mA` / `−19.9%` / `−162 mW` normalized vs `17–18 Dec`).
+CXSD reached `99.97%`, DDR `99.98%`, device resume took `1.140 s`,
+`book4-resume-check: ok`, with zero EC `-13`, zero CDSP crashes and
+zero Wi-Fi SMMU faults.
+
+That rules out the WCN7850 card as the main culprit behind the
+remaining **`~0.54 W`** gap vs Windows (`0.11 W`). Promoted Option B
+(`6bc0c8633b5e`) bundled with Target C (`8c0793e1d267`: `wcd938x.c`
+disables `vdd-mic-bias` in system suspend so PM8550 `vreg_bob1`
+`3.032 V` HPM can power off in `s2idle` even with radios ON) into
+`linux-book4 7.3.4-13`. Remaining targets after `vreg_bob1`: `aosd=0%`
+(`aoss_cxsd_only`), `icc_hold` UFS clocks / `INT_MAX` paths during
+`s2idle`, and USB-C `HS-PHY not in L2`.
+
 ## Option A (camera regulators and touchpad) overnight sleep, 22–23 December
 
 The Option A test boot (`/boot/EFI/Linux/test-standby-cam-el2.efi` from
