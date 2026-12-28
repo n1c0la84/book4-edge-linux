@@ -1,5 +1,50 @@
 # Power: suspend drain
 
+## Target C (wcd938x vreg_bob1) overnight sleep, 27–28 December
+
+Daily `linux-book4 7.3.4-13` (`7.3.4-book4 #11`, combining Option B
+`6bc0c8633b5e` and Target C `8c0793e1d267`: `wcd938x.c` disables
+`vdd-mic-bias` in system suspend so PM8550 `vreg_bob1` `3.032 V` HPM
+can power off in `s2idle`) was installed cleanly, retiring
+`test-standby-wcn-el2.efi`. All 15 live DT checks passed and audio
+(speakers and mic) worked cleanly across resume.
+
+The overnight run on battery ran from `2026-12-27T18:52:29` to
+`2026-12-28T08:15:01` (`802 min` / `13 h 22 min`, `el2-sleep`,
+`bluetooth:on wlan:on`):
+
+| Run | Setup | Radios | Duration | Charge lost | Mean current | Mean power | @ `16.86 V` | CX / APSS |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| 17–18 Dec | Daily baseline (`7.3.4-book4`) | BT on, Wi-Fi on | 684 min | 548 mAh | 48.1 mA | 0.811 W | 0.811 W | 13 / 1 |
+| 21–22 Dec | 3 rails dropped (`7.3.4-11`) | BT on, Wi-Fi on | 617 min | 432 mAh | 42.0 mA | 0.708 W | 0.708 W | 12 / 1 |
+| 22–23 Dec | Option A (`7.3.4-12`, cam regs + `touchpad@40`) | BT on, Wi-Fi on | 633 min | 429 mAh | 40.7 mA | 0.678 W | 0.686 W | 12 / 1 |
+| 27 Dec PM | Option B (`VREG_WCN_3P3` off) | **BT off**, Wi-Fi on | 265 min | 170 mAh | 38.5 mA | 0.637 W | 0.649 W | 206 / 1 |
+| 27–28 Dec | Option B + Target C (`7.3.4-13`, `vreg_bob1`) | BT on, Wi-Fi on | 802 min | 544 mAh | 40.7 mA | 0.686 W | 0.686 W | 88 / 1 |
+
+Residency and health were spotless: `cxsd 100.0%` (`99.9998%`),
+`ddr 100.0%`, `aosd 0.0%` (by design via `aoss_cxsd_only`), `88` CX /
+`1` APSS entries, `1.141 s` device resume, `book4-resume-check: ok`,
+zero `wcd938x` errors and zero `i2c_hid` errors.
+
+Result: **`0.0 mA` delta** vs Option A (`40.70 mA` vs `40.66 mA`,
+identical `0.686 W` normalized to `16.86 V`). The compiled DTB and sysfs
+confirm `vreg_bob1` has no `regulator-always-on` and its only two awake
+consumers are `audio-codec-vdd-mic-bias` (disabled by
+`wcd938x_suspend`) and `vreg_l13b_3p0` → `eusb6_repeater` (`5-004f`,
+disabled when `book4-resume-check` unbinds `a200000.usb` pre-sleep). So
+`vreg_bob1` reached `use=0` in `s2idle` and saved `< 5 mW` (keep the
+clean `wcd938x` patch). `VREG_WCN_3P3` stays on when Bluetooth is on,
+so the `−2.2 mA` Option B saving applies only with BT blocked.
+
+For the remaining `~0.54 W` gap vs Windows (`0.11 W`), `aosd=0%`
+(`aoss_cxsd_only`) is not the main cause (`x1e-sleep` Vivobook S15
+reaches `~0.17 W` with `aoss_cxsd_only`), and `icc_hold`'s 5 UFS clocks
+were already ruled out as the `0.5 W` source on 1 December (`0.808 W`
+with clocks released vs `0.806 W` leaked). Next step: run
+`tools/power/s2idle-audit.sh` across a short battery lid nap to capture
+every regulator, clock, RPMh vote and output-high GPIO still active at
+the exact moment `s2idle` is entered.
+
 ## Option B (VREG_WCN_3P3) isolation sleep, 27 December
 
 The Option B test boot (`/boot/EFI/Linux/test-standby-wcn-el2.efi` from
