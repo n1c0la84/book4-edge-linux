@@ -1,5 +1,68 @@
 # Power: suspend drain
 
+## PS8830 USB-C/USB4 retimers standby win, 28 December
+
+The live `tools/power/s2idle-audit.sh` capture
+(`s2idle-audit-20261228-091440`, `2809` trace events) showed all 19
+Linux-managed rails turned OFF before `machine_suspend` and all RPMh
+`[sleep]` TCS votes zero (`cx=0`, `mx=0`, BCMs zero). Cross-checking
+`gpio.before` against Windows DSDT `Device (UCS0)` exposed the root
+cause: Book4 Edge 14" DT omitted both Parade PS8830 USB-C/USB4 retimers,
+leaving all **8 enable/reset GPIOs stuck `out high`** (`pm8550` 10/11,
+`pm8550ve_9` 8, `pmc8380_5` 8 for port 0 on `i2c3`/`0xb8c000`; `tlmm`
+175/176/186/188 for port 1 on `i2c7`/`0xb9c000`).
+
+The reversible test boot (`/boot/EFI/Linux/test-standby-retimer-el2.efi`
+from `tools/power/standby-retimer-test.sh`, matching
+`omacom/omarchy-pkgs#2968` patch `2969` by Jonny Heggheim / Birk Skyum)
+replaced the shared dtsi FSUSB42 SBU muxes with the two `parade,ps8830`
+retimers and six switched `regulator-fixed` nodes (`VREG_RTMR{0,1}_{1P15,1P8,3P3}`):
+- `ps883x` bound cleanly to `5-0008` (`i2c3`/`0xb8c000`) and `7-0008`
+  (`i2c7`/`0xb9c000`); all 6 `VREG_RTMR*` rails reported `use=0` /
+  `disabled` when unplugged.
+- 2-min battery lid nap (`09:39:54`): `cxsd 97.9%`, `ddr 97.9%`,
+  `aosd 0.0%`, `2` CX / `1` APSS, `1.154 s` resume, `book4-resume-check: ok`,
+  0 errors.
+- USB-C charging (`09:46:21`): `port0` negotiated **20 V / 3.25 A (65 W)**
+  (`orient=reverse`), dynamically enabling `VREG_RTMR0_*` while unplugged
+  `port1` kept `VREG_RTMR1_*` `disabled`.
+
+The 5 h 34 min battery sleep ran on `2026-12-28T10:36:36` (`334 min`,
+`el2-sleep`, `bluetooth:on wlan:on`):
+
+| Run | Setup | Radios | Duration | Charge lost | Mean current | Mean power | @ `16.86 V` | CX / APSS |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| 17–18 Dec | Daily baseline (`7.3.4-book4`) | BT on, Wi-Fi on | 684 min | 548 mAh | 48.1 mA | 0.811 W | 0.811 W | 13 / 1 |
+| 21–22 Dec | 3 rails dropped (`7.3.4-11`) | BT on, Wi-Fi on | 617 min | 432 mAh | 42.0 mA | 0.708 W | 0.708 W | 12 / 1 |
+| 22–23 Dec | Option A (`7.3.4-12`, cam regs + `touchpad@40`) | BT on, Wi-Fi on | 633 min | 429 mAh | 40.7 mA | 0.678 W | 0.686 W | 12 / 1 |
+| 27 Dec PM | Option B (`VREG_WCN_3P3` off) | **BT off**, Wi-Fi on | 265 min | 170 mAh | 38.5 mA | 0.637 W | 0.649 W | 206 / 1 |
+| 27–28 Dec | Option B + Target C (`7.3.4-13`, `vreg_bob1`) | BT on, Wi-Fi on | 802 min | 544 mAh | 40.7 mA | 0.686 W | 0.686 W | 88 / 1 |
+| 28 Dec PM | + PS8830 retimers (test UKI) | BT on, Wi-Fi on | 334 min | 109 mAh | **19.6 mA** | **0.329 W** | **0.330 W** | 207 / 1 |
+
+Residency and health were spotless: `109 mAh` / `1.84 Wh` (`16.80 V`
+implied), `cxsd 100.0%`, `ddr 100.0%`, `aosd 0.0%`, `207` CX / `1` APSS,
+`1.162 s` device resume, `book4-resume-check: ok`, and **0** kernel
+errors.
+
+Result: **`−21.1 mA` (`−51.9%`, `−356 mW` normalized)** vs `27–28 Dec`
+(`40.7 mA` / `0.686 W`), and **`−28.5 mA` (`−59.3%`, `−480 mW`
+normalized)** vs `17–18 Dec` (`48.1 mA` / `0.811 W`) — roughly `153 h`
+(`~6.4 days`) of standby on a `~3000 mAh` pack with both radios ON.
+
+Promoted into `linux-book4 7.3.4-14` (`book4/7.3` `54787e1626f6`),
+bundling `touchpad@40` `post-power-on-delay-ms` `150 → 200 ms` (to give
+margin after the single benign `2-0040` `incomplete report (32/65312)`
+seen on `7.3.4-13`) and ensuring `CONFIG_TYPEC_MUX_PS883X=m` in
+`packages/linux-book4/PKGBUILD`. Built `linux-book4 7.3.4-14` +
+`linux-book4-headers 7.3.4-14` and synced `/var/lib/book4-repo` (install
+and retire `test-standby-retimer-el2.efi` via
+`bash ~/book4-install-734-14.sh`).
+
+Next step: chase the remaining `~0.16–0.22 W` gap vs Windows (`0.11 W`)
+using `tools/power/standby-vreg-off-test.sh` (zero-reboot `vreg_off.ko`
+helper for the 16 safe untouched `u=0` RPMh regulators; excludes
+`vreg_l3c_0p8`, `vreg_l1c_1p2`, and `vreg_l2c_0p8`).
+
 ## Target C (wcd938x vreg_bob1) overnight sleep, 27–28 December
 
 Daily `linux-book4 7.3.4-13` (`7.3.4-book4 #11`, combining Option B
