@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/dts-v1/;
+/plugin/;
+
+/*
+ * Experimental Book4 Edge 14" USB-C eUSB2 repeater (NXP PTN3222) overlay.
+ * Matches x1p42100-samsung-galaxy-book4-edge-15.dts, Book4 Edge 14" DSDT
+ * UCS0._CRS (0x4F on I2C3/0xb88000 with GpioIo 0x000A = tlmm 10, and 0x4F
+ * on I2C5/0xb90000 with GpioIo 0x0013 = tlmm 19), Windows PEP, and live
+ * s2idle-audit gpio.before (both gpio10 and gpio19 stuck out high).
+ *
+ * Raw DT constants (compiled with dtc without cpp):
+ *   GPIO_ACTIVE_LOW = 1
+ */
+
+&tlmm {
+	eusb0_reset_n: eusb0-reset-n-state {
+		pins = "gpio10";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
+	};
+
+	eusb1_reset_n: eusb1-reset-n-state {
+		pins = "gpio19";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
+	};
+};
+
+/* USB-C port 0 eUSB2 repeater (ACPI I2C3 @ 0xb88000 -> i2c2) */
+&i2c2 {
+	clock-frequency = <400000>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	eusb0_repeater: redriver@4f {
+		compatible = "nxp,ptn3222";
+		reg = <0x4f>;
+		#phy-cells = <0>;
+
+		vdd3v3-supply = <&vreg_l2b_3p0>;
+		vdd1v8-supply = <&vreg_l3d_1p8>;
+
+		reset-gpios = <&tlmm 10 1>;
+
+		pinctrl-0 = <&eusb0_reset_n>;
+		pinctrl-names = "default";
+	};
+};
+
+/* USB-C port 1 eUSB2 repeater (ACPI I2C5 @ 0xb90000 -> i2c4) */
+&i2c4 {
+	clock-frequency = <400000>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	eusb1_repeater: redriver@4f {
+		compatible = "nxp,ptn3222";
+		reg = <0x4f>;
+		#phy-cells = <0>;
+
+		vdd3v3-supply = <&vreg_l14b_3p0>;
+		vdd1v8-supply = <&vreg_l3d_1p8>;
+
+		reset-gpios = <&tlmm 19 1>;
+
+		pinctrl-0 = <&eusb1_reset_n>;
+		pinctrl-names = "default";
+	};
+};
+
+&usb_1_ss0_hsphy {
+	phys = <&eusb0_repeater>;
+};
+
+&usb_1_ss1_hsphy {
+	phys = <&eusb1_repeater>;
+};
