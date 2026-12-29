@@ -1,7 +1,7 @@
 # Draft — Galaxy Book4 Edge 14" (and 16") standby power findings for Omarchy
 
 > **Status:** Draft for owner review — NOT posted.
-> **Target:** Reply to Birk Skyum (and DHH) on `omacom/omarchy#15860` or open focused PRs on `omacom/omarchy-pkgs` after confirming whether DT/kernel changes should target `7.3` or the `7.4` rebase (`omacom/omarchy-pkgs#6923`).
+> **Target:** Open a fresh issue/discussion on `omacom/omarchy-pkgs` tagging `@birkskyum` (since `omacom/omarchy#15860` is 15"-focused and last active Nov 17, and `#23482` for 16" closed Dec 25), and confirm whether DT/kernel PRs should target `7.3` or the `7.4` rebase (`omacom/omarchy-pkgs#6923`).
 
 ---
 
@@ -21,7 +21,7 @@ Sharing our Galaxy Book4 Edge 14" (`NP940XMA`, `X1E80100`) `s2idle` standby powe
 | 28 Dec PM | Add both Parade PS8830 USB-C retimers (`i2c3`/`i2c7`, matching `2969`) | BT+Wi-Fi | 334 min | 109 mAh | 19.6 mA | 0.329 W | 0.330 W | 207 / 1 |
 | **28–29 Dec** | **Add both NXP PTN3222 USB-C eUSB2 repeaters (`i2c2`/`i2c4`)** | **BT+Wi-Fi** | **745 min** | **197 mAh** | **15.9 mA** | **0.264 W** | **0.267 W** | **213 / 1** |
 
-*(With 10 unused UEFI-voted RPMh rails also forced off via `vreg_off` for a 223 min nap alongside `eusb0`/`eusb1`, drain dropped to **0.245 W / 14.3 mA**; we're keeping that separate while testing LPASS sleep PM `3113`/`3114`/`#6399` and `#6407` from `omarchy-pkgs`.)*
+*(With 10 unused UEFI-voted RPMh rails also forced off via `vreg_off` for a 223 min nap alongside `eusb0`/`eusb1`, drain dropped to **0.245 W / 14.3 mA**; we're keeping that separate while measuring the `ps883x` `xo_clk` gating fix below.)*
 
 ### Items we can open clean PRs for (including 16" overlap)
 
@@ -36,11 +36,12 @@ Sharing our Galaxy Book4 Edge 14" (`NP940XMA`, `X1E80100`) `s2idle` standby powe
    - `hamoa.dtsi`: add `qcom,qmp = <&aoss_qmp>` to `sram@c3f0000` so `qcom_stats/ddr_stats` reports live hardware DDR residency on all X1E laptops.
    - `drivers/devfreq/devfreq.c`: pause/resample `trans_stat` accounting while `polling_ms = 0` (clean companion to David's `2997` patch so `0 → N → 0 ms` profiling doesn't credit the paused gap).
    - `sound/soc/codecs/wcd938x.c`: disable `vdd-mic-bias` in system suspend so PM8550 `vreg_bob1` can drop to `use=0` in `s2idle`.
+   - `drivers/usb/typec/mux/ps883x.c`: disable `retimer->xo_clk` (`clk3`/`clk4`, two 38.4 MHz PMIC XO buffers) inside `ps883x_reset()` and re-enable it in `ps883x_configure()` when exiting reset (paired with `2450`'s VDDIO stabilizing delay); also skip the redundant clock/regulator unwind on post-reset `probe()` failures and call `ps883x_reset()` in `remove()` to avoid double-disabling `xo_clk` and regulators when already in reset. Live `s2idle-audit` caught both `clk3` and `clk4` staying enabled 24/7 and inside `s2idle` when both USB-C ports are unplugged.
 
 Also: our `book4-autobrightness` helper releases the ALS claim on `PrepareForSleep` (dropped CX wakes from ~45k/night to ~12/night), and `book4-refresh` drops panel refresh to 60 Hz extended-vblank on battery (`−1.27 W` awake) if either is useful for Omarchy's Snapdragon defaults.
 
 Let me know whether you'd prefer PRs targeted at `7.3` or held for the `7.4` rebase (`#6923`), and which pieces you want split up.
 
-*(Also huge thanks for `2969`, `3113`/`3114`, `#6399`, and `#6407` — testing the LPASS sleep PM + audio-stream suspend set on 14" now.)*
+*(Also huge thanks for `2969`, `3113`/`3114`, `#6399`, and `#6407` — verified on 14" (`linux-book4 7.3.4-15`): audio-during-sleep passes cleanly and all 6 LPASS clocks autosuspend to `0` once `clk_summary` isn't waking them via `pm_runtime_get_sync()`.)*
 
 *(AI disclosure: drafted and verified with AI assistance; all measurements collected on hardware.)*
