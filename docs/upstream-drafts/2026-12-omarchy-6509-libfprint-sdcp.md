@@ -1,6 +1,6 @@
 # Draft — Field report for `omacom/omarchy-pkgs#6509` (`libfprint-git` SDCP)
 
-> **Status:** Draft for owner review — NOT posted.
+> **Status:** Posted (2026-12-29) — https://github.com/omacom/omarchy-pkgs/pull/6509#issuecomment-8181089631
 > **Target:** Comment on https://github.com/omacom/omarchy-pkgs/pull/6509
 
 ---

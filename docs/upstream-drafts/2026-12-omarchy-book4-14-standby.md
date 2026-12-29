@@ -1,6 +1,6 @@
 # Draft — Galaxy Book4 Edge 14" (and 16") standby power findings for Omarchy
 
-> **Status:** Draft for owner review — NOT posted.
+> **Status:** Posted (2026-12-29) — https://github.com/omacom/omarchy-pkgs/issues/7114
 > **Target:** Open a fresh issue/discussion on `omacom/omarchy-pkgs` tagging `@birkskyum` (since `omacom/omarchy#15860` is 15"-focused and last active Nov 17, and `#23482` for 16" closed Dec 25), and confirm whether DT/kernel PRs should target `7.3` or the `7.4` rebase (`omacom/omarchy-pkgs#6923`).
 
 ---
