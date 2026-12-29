@@ -1,5 +1,75 @@
 # Power: suspend drain
 
+## USB-C eUSB2 repeaters overnight sleep & LPASS sleep PM (`7.3.4-15`), 28–29 December
+
+Following the PS8830 retimer win (`0.329 W` / `19.6 mA`), two more
+omitted hardware nodes were traced via Windows PEP and DSDT `UCS0._CRS`:
+the two USB-C **NXP PTN3222 eUSB2 repeaters** (`eusb0` on `i2c2`/`0xb88000`
+`0x4f` `tlmm 10` → `vreg_l2b_3p0` + `vreg_l3d_1p8`, and `eusb1` on
+`i2c4`/`0xb90000` `0x4f` `tlmm 19` → `vreg_l14b_3p0` + `vreg_l3d_1p8`).
+Both `gpio10` and `gpio19` had been stuck `out high` in
+`s2idle-audit-20261228-091440`.
+
+A 16-rail `standby-vreg-off-test.sh` nap first caught that 6 of the
+previously-untouched rails are active USB/fingerprint supplies (`l1i`,
+`l3d`, `l8b` on `\_SB.USB4` / `a200000.usb`; `l2b`, `l14b`, `l1d` on
+USB-C ports 0/1) — narrowing `standby-vreg-off-test.sh` to the 10
+genuinely unused rails (`SDC2`: `l6b`/`l9b`/`l12b`; not in PEP:
+`l5b`/`l16b`/`l1f`/`l2f`/`l3f`/`s1i`/`s2i`).
+
+Two runs on battery with `bluetooth:on wlan:on` (`el2-sleep`) then
+isolated the eUSB2 repeaters from the 10 unused rails:
+
+| Run | Setup | Radios | Duration | Charge lost | Mean current | Mean power | @ `16.86 V` | CX / APSS |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| 17–18 Dec | Daily baseline (`7.3.4-book4`) | BT on, Wi-Fi on | 684 min | 548 mAh | 48.1 mA | 0.811 W | 0.811 W | 13 / 1 |
+| 21–22 Dec | 3 rails dropped (`7.3.4-11`) | BT on, Wi-Fi on | 617 min | 432 mAh | 42.0 mA | 0.708 W | 0.708 W | 12 / 1 |
+| 22–23 Dec | Option A (`7.3.4-12`, cam regs + `touchpad@40`) | BT on, Wi-Fi on | 633 min | 429 mAh | 40.7 mA | 0.678 W | 0.686 W | 12 / 1 |
+| 27 Dec PM | Option B (`VREG_WCN_3P3` off) | **BT off**, Wi-Fi on | 265 min | 170 mAh | 38.5 mA | 0.637 W | 0.649 W | 206 / 1 |
+| 27–28 Dec | Option B + Target C (`7.3.4-13`, `vreg_bob1`) | BT on, Wi-Fi on | 802 min | 544 mAh | 40.7 mA | 0.686 W | 0.686 W | 88 / 1 |
+| 28 Dec PM | + PS8830 retimers (`7.3.4-14`) | BT on, Wi-Fi on | 334 min | 109 mAh | 19.6 mA | 0.329 W | 0.330 W | 207 / 1 |
+| 28 Dec eve | + eUSB2 repeaters + 10-rail `vreg_off` | BT on, Wi-Fi on | 223 min | 53 mAh | 14.3 mA | 0.245 W | 0.240 W | 206 / 1 |
+| **28–29 Dec** | **+ eUSB2 repeaters alone (no `vreg_off`)** | **BT on, Wi-Fi on** | **745 min** | **197 mAh** | **15.9 mA** | **0.264 W** | **0.267 W** | **213 / 1** |
+
+Result for the **isolated `eusb0`/`eusb1` overnight run** (`2026-12-28T21:17:21`
+→ `2026-12-29T09:42:57`, `745 min` / `12 h 25 min`):
+- **`197 mAh` / `3.28 Wh`** (`16.64 V` implied), `cxsd 99.99%`,
+  `ddr 99.99%`, `aosd 0.0%`, `213` CX / `1` APSS, `1.187 s` device
+  resume, fingerprint `1c7a:05a1` present (`book4-resume-check: ok`),
+  **0** `ptn3222`/`ps883x`/`wcd938x`/`i2c_hid` errors.
+- **`−3.7 mA` (`−19.0%`, `−63 mW` normalized)** vs PS8830 alone
+  (`19.6 mA` / `0.329 W`), accounting for ~70% of the combo drop.
+- **`−32.2 mA` (`−67.0%`, `−543 mW` normalized)** vs `17–18 Dec`
+  (`48.1 mA` / `0.811 W`) — ~189 h (~7.9 days) standby on a ~3000 mAh
+  pack with both radios ON.
+- The 10 unused `vreg_off` rails (`−1.6 mA` / `−27 mW` delta in the
+  shorter 223 min combo run) are **not abandoned** — they stay in
+  `tools/power/standby-vreg-off-test.sh` as a clean follow-up once the
+  higher-leverage upstream LPASS sleep PM fixes below are measured.
+
+Promoted into **`linux-book4 7.3.4-15`** (`book4/7.3` `67d59d344fb1`),
+bundling:
+1. `eusb0`/`eusb1` `nxp,ptn3222` repeaters in
+   `x1e80100-samsung-galaxy-book4-edge-14.dts` (`c1618493b8a5`,
+   `PHY_NXP_PTN3222=m` ensured in `PKGBUILD`).
+2. `soundwire: qcom` system-sleep PM (adapted from `omacom/omarchy-pkgs`
+   `3113`, David Heinemeier Hansson).
+3. `lpass-{rx,tx,va,wsa}-macro` system-sleep PM (`omacom/omarchy-pkgs`
+   `3114`, David Heinemeier Hansson).
+4. `pinctrl: qcom: lpass-lpi` common `dev_pm_ops` + force runtime
+   suspend on system sleep (`omacom/omarchy-pkgs#6399`, upstream
+   `d4a6257af491` + `55d571be69fa`, Gopi Chandra Sekhar Reddy Kanala)
+   — targeting the 6 LPASS clocks still enabled inside `s2idle`.
+5. `q6apm-dai`, `q6apm_stop_graphs()`, and `x1e80100` `suspend_pre`
+   stream teardown (`omacom/omarchy-pkgs#6407`, Stuart Foy) — fixes
+   sleeping while audio plays.
+
+Note: `dwc3-qcom a600000.usb / a800000.usb: port-1 HS-PHY not in L2`
+still appears on resume with `eusb0`/`eusb1` wired, confirming it is a
+separate `dwc3-qcom` behavior. Upstream drafts prepared (not posted) in
+`docs/upstream-drafts/2026-12-omarchy-book4-14-standby.md` and
+`docs/upstream-drafts/2026-12-omarchy-6509-libfprint-sdcp.md`.
+
 ## PS8830 USB-C/USB4 retimers standby win, 28 December
 
 The live `tools/power/s2idle-audit.sh` capture
