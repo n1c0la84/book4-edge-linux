@@ -36,6 +36,8 @@ ctl=a200000.usb
 drv=/sys/bus/platform/drivers/dwc3-qcom
 dry=0
 mark=/run/book4-resume-check.usb2   # written by pre when it unbound the controller
+usb_wake_devs=(a600000.usb a800000.usb)
+wake_mark=/run/book4-resume-check.usb-wake   # written by pre for USB-C wakeup disables
 
 log() { if [ $dry = 1 ]; then echo "$*"; else logger -t book4-resume-check "$*"; fi; }
 
@@ -132,8 +134,25 @@ pre)
     if [ -e "$drv/$ctl" ] && echo "$ctl" > "$drv/unbind" 2>/dev/null; then
         echo unbound > "$mark"
     fi
+    rm -f "$wake_mark"
+    for d in "${usb_wake_devs[@]}"; do
+        wf="/sys/bus/platform/devices/$d/power/wakeup"
+        if [ -r "$wf" ] && [ -w "$wf" ] && [ "$(cat "$wf" 2>/dev/null)" = enabled ]; then
+            if echo disabled > "$wf" 2>/dev/null; then
+                echo "$d" >> "$wake_mark"
+            fi
+        fi
+    done
     ;;
 post)
+    if [ -e "$wake_mark" ]; then
+        while IFS= read -r d; do
+            [ -n "$d" ] || continue
+            wf="/sys/bus/platform/devices/$d/power/wakeup"
+            [ -w "$wf" ] && echo enabled > "$wf" 2>/dev/null || true
+        done < "$wake_mark"
+        rm -f "$wake_mark"
+    fi
     if [ -e "$mark" ]; then
         rm -f "$mark"
         echo "$ctl" > "$drv/bind" 2>/dev/null
