@@ -1,5 +1,37 @@
 # Power: suspend drain
 
+## LPASS sleep PM + `ps883x` `xo_clk` overnight sleep (`7.3.4-16`), 29–30 December
+
+Overnight battery sleep on daily **`linux-book4 7.3.4-16`** (`7.3.4-book4 #13`,
+`2026-12-29T17:36:32` → `2026-12-30T11:29:08`, `el2-sleep`,
+`bluetooth:on wlan:on`, combining `eusb0`/`eusb1`, Omarchy LPASS sleep PM
+`3113`/`3114`/`#6399`/`#6407`, and `ps883x` `xo_clk` gating):
+
+| Run | Setup | Radios | Duration | Charge lost | Mean current | Mean power | @ `16.86 V` | CX / APSS |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| 17–18 Dec | Daily baseline (`7.3.4-book4`) | BT on, Wi-Fi on | 684 min | 548 mAh | 48.1 mA | 0.811 W | 0.811 W | 13 / 1 |
+| 21–22 Dec | 3 rails dropped (`7.3.4-11`) | BT on, Wi-Fi on | 617 min | 432 mAh | 42.0 mA | 0.708 W | 0.708 W | 12 / 1 |
+| 22–23 Dec | Option A (`7.3.4-12`, cam regs + `touchpad@40`) | BT on, Wi-Fi on | 633 min | 429 mAh | 40.7 mA | 0.678 W | 0.686 W | 12 / 1 |
+| 27 Dec PM | Option B (`VREG_WCN_3P3` off) | **BT off**, Wi-Fi on | 265 min | 170 mAh | 38.5 mA | 0.637 W | 0.649 W | 206 / 1 |
+| 27–28 Dec | Option B + Target C (`7.3.4-13`, `vreg_bob1`) | BT on, Wi-Fi on | 802 min | 544 mAh | 40.7 mA | 0.686 W | 0.686 W | 88 / 1 |
+| 28 Dec PM | + PS8830 retimers (`7.3.4-14`) | BT on, Wi-Fi on | 334 min | 109 mAh | 19.6 mA | 0.329 W | 0.330 W | 207 / 1 |
+| 28 Dec eve | + eUSB2 repeaters + 10-rail `vreg_off` | BT on, Wi-Fi on | 223 min | 53 mAh | 14.3 mA | 0.245 W | 0.240 W | 206 / 1 |
+| 28–29 Dec | + eUSB2 repeaters alone (`7.3.4-15`) | BT on, Wi-Fi on | 745 min | 197 mAh | 15.9 mA | 0.264 W | 0.267 W | 213 / 1 |
+| **29–30 Dec** | **+ LPASS sleep PM + `ps883x` `xo_clk` (`7.3.4-16`)** | **BT on, Wi-Fi on** | **1072 min** | **285 mAh** | **15.95 mA** | **0.256 W** | **0.269 W** | **20 / 1** |
+
+- **`1072 min` (`17 h 52 min`), `285 mAh` / `4.57 Wh`** (`16.05 V` implied;
+  `0.269 W` normalized to `16.86 V`), `cxsd 100.0%`, `ddr 100.0%`,
+  `aosd 0.0%`, **`20` CX / `1` APSS** (~1.1 CX/hr), `1.184 s` resume,
+  `book4-resume-check: ok`, **0 errors**.
+- **Delta vs `7.3.4-15` (`15.87 mA` / `0.267 W` @ `16.86 V`):** `+0.09 mA`
+  (`+0.5%`, `+1.4 mW` — flat within noise). Confirms LPASS was already
+  runtime-suspending cleanly before `s2idle` and `clk3`/`clk4` XO buffers
+  draw `< 2 mW` when the retimers are unpowered (keep both for `#6407`
+  audio-during-sleep and the upstream `ps883x` leak/cleanup fix).
+- **Overall vs `17–18 Dec` (`48.1 mA` / `0.811 W`):** **`−32.1 mA`
+  (`−66.8%`, `−542 mW` normalized)** — ~188 h (~7.8 days) standby on a
+  ~3000 mAh pack with both radios ON.
+
 ## USB-C eUSB2 repeaters overnight sleep & LPASS sleep PM (`7.3.4-15`), 28–29 December
 
 Following the PS8830 retimer win (`0.329 W` / `19.6 mA`), two more
