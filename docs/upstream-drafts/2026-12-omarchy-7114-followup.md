@@ -1,6 +1,6 @@
 # Draft Comment — Follow-up on `omacom/omarchy-pkgs#7114`
 
-> **Status:** Draft for owner review — NOT posted.
+> **Status:** Posted (2026-12-30) — https://github.com/omacom/omarchy-pkgs/issues/7114#issuecomment-8219743011
 > **Target:** Comment on https://github.com/omacom/omarchy-pkgs/issues/7114
 
 ---

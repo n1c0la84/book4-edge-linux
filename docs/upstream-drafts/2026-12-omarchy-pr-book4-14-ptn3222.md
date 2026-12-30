@@ -1,6 +1,6 @@
 # Draft PR — `linux-omarchy-dtbs`: Galaxy Book4 Edge 14" USB-C PTN3222 eUSB2 repeaters
 
-> **Status:** Draft for owner review — NOT posted.
+> **Status:** Posted (2026-12-30) — https://github.com/omacom/omarchy-pkgs/pull/7216
 > **Branch:** `book4-14-ptn3222-eusb2` (`90a6022`) in `/home/nicola/src/omarchy-pkgs`
 > **Target:** `omacom/omarchy-pkgs` `master`
 > **Title:** `linux-omarchy-dtbs: Galaxy Book4 Edge 14: add USB-C PTN3222 eUSB2 repeaters`

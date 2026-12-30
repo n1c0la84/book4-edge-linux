@@ -1,6 +1,6 @@
 # Draft PR — `linux-omarchy-aarch64`: `ps883x`: disable `xo_clk` while in reset and balance cleanup
 
-> **Status:** Draft for owner review — NOT posted.
+> **Status:** Posted (2026-12-30) — https://github.com/omacom/omarchy-pkgs/pull/7217
 > **Branch:** `ps883x-gate-xo-clk-in-reset` (`70b100f`) in `/home/nicola/src/omarchy-pkgs`
 > **Target:** `omacom/omarchy-pkgs` `master`
 > **Title:** `linux-omarchy-aarch64: ps883x: disable xo_clk while in reset and balance cleanup`
