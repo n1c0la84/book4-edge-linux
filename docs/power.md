@@ -1,5 +1,31 @@
 # Power: suspend drain
 
+## 4A + 4B overnight sleep (USB-C wakeup + 10-rail `vreg_off` ruled out), 30–31 December
+
+Full overnight battery sleep on daily **`linux-book4 7.3.4-16`** (`7.3.4-book4 #13`)
+with **4A** (`book4-edge r796.e55528b-1`: `a200000.usb`/`a600000.usb`/`a800000.usb`
+`power/wakeup=disabled` across suspend) and **4B** (temporary 10-rail
+`standby-vreg-off-test.sh apply`), `2026-12-30T20:01:23` → `2026-12-31T10:54:33`,
+`bluetooth:on wlan:on`:
+
+| Run | Setup | Radios | Duration | Charge lost | Mean current | Mean power | @ `16.86 V` | CX / APSS |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| 17–18 Dec | Daily baseline (`7.3.4-book4`) | BT on, Wi-Fi on | 684 min | 548 mAh | 48.1 mA | 0.811 W | 0.811 W | 13 / 1 |
+| 21–22 Dec | 3 rails dropped (`7.3.4-11`) | BT on, Wi-Fi on | 617 min | 432 mAh | 42.0 mA | 0.708 W | 0.708 W | 12 / 1 |
+| 22–23 Dec | Option A (`7.3.4-12`, cam regs + `touchpad@40`) | BT on, Wi-Fi on | 633 min | 429 mAh | 40.7 mA | 0.678 W | 0.686 W | 12 / 1 |
+| 27 Dec PM | Option B (`VREG_WCN_3P3` off) | **BT off**, Wi-Fi on | 265 min | 170 mAh | 38.5 mA | 0.637 W | 0.649 W | 206 / 1 |
+| 27–28 Dec | Option B + Target C (`7.3.4-13`, `vreg_bob1`) | BT on, Wi-Fi on | 802 min | 544 mAh | 40.7 mA | 0.686 W | 0.686 W | 88 / 1 |
+| 28 Dec PM | + PS8830 retimers (`7.3.4-14`) | BT on, Wi-Fi on | 334 min | 109 mAh | 19.6 mA | 0.329 W | 0.330 W | 207 / 1 |
+| 28 Dec eve | + eUSB2 repeaters + 10-rail `vreg_off` | BT on, Wi-Fi on | 223 min | 53 mAh | 14.3 mA | 0.245 W | 0.240 W | 206 / 1 |
+| 28–29 Dec | + eUSB2 repeaters alone (`7.3.4-15`) | BT on, Wi-Fi on | 745 min | 197 mAh | 15.9 mA | 0.264 W | 0.267 W | 213 / 1 |
+| 29–30 Dec | + LPASS sleep PM + `ps883x` `xo_clk` (`7.3.4-16`) | BT on, Wi-Fi on | 1072 min | 285 mAh | 15.95 mA | 0.256 W | 0.269 W | 20 / 1 |
+| 30 Dec PM | + 4A + 4B (4 h afternoon) | BT on, Wi-Fi on | 230 min | 81 mAh | 21.13 mA | 0.324 W | 0.356 W | 6 / 1 |
+| **30–31 Dec** | **+ 4A + 4B (overnight)** | **BT on, Wi-Fi on** | **893 min** | **257 mAh** | **17.27 mA** | **0.290 W** | **0.291 W** | **17 / 1** |
+
+- **`893 min` (`14 h 53 min`), `257 mAh` / `4.32 Wh`** (ended at `90%` / `16.40 V`, `2610 / 2900 mAh`; `16.81 V` implied; `0.291 W` normalized to `16.86 V`).
+- **`cxsd 100.0%`, `ddr 100.0%`, `aosd 0.0%`, `17` CX / `1` APSS** (~1.14 CX/hr), `1.181 s` resume, `book4-resume-check: ok` (`1c7a:05a1` present on `1-1`), all 3 USB controllers (`a200000`/`a600000`/`a800000.usb`) `wakeup=disabled`, **0 errors** (`dwc3-qcom a600000.usb / a800000.usb: port-1 HS-PHY not in L2` still logged).
+- **Verdict:** `+1.28 mA` (`+22 mW` normalized) vs `29–30 Dec` (`15.99 mA` / `0.269 W` @ `16.86 V`) — conclusively rules out the 10 unused `vreg_off` rails (**4B**) as a meaningful standby win (normal reboot clears it; no custom workaround needed). Keep **4A** USB-C `power/wakeup=disabled` hygiene in `book4-edge`. Next optional DT rail isolation is **4C** (`vreg_l10b_1p8`, staged in `tools/power/standby-l10b-test.sh`).
+
 ## LPASS sleep PM + `ps883x` `xo_clk` overnight sleep (`7.3.4-16`), 29–30 December
 
 Overnight battery sleep on daily **`linux-book4 7.3.4-16`** (`7.3.4-book4 #13`,
