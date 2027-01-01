@@ -74,7 +74,7 @@ package() {
   install -Dm644 "$u/desktop/app-slice-oomd.conf"   "$L/systemd/user/app.slice.d/10-book4-oomd.conf"
 
   # udev, modprobe, modules-load
-  install -Dm644 "$u/fingerprint/90-book4-fingerprint.rules" "$L/udev/rules.d/90-book4-fingerprint.rules"
+  install -Dm644 "$u/standby/90-book4-usb2-power.rules"      "$L/udev/rules.d/90-book4-usb2-power.rules"
   install -Dm644 "$u/standby/90-book4-usb-nowake.rules"      "$L/udev/rules.d/90-book4-usb-nowake.rules"
   install -Dm644 "$u/battery/91-book4-boost.rules"           "$L/udev/rules.d/91-book4-boost.rules"
   install -Dm644 "$u/keyboard/99-book4-keyboard.rules"       "$L/udev/rules.d/99-book4-keyboard.rules"

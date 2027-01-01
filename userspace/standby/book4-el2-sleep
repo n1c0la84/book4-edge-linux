@@ -5,25 +5,30 @@ modprobe el1tmr
 # memlat (sleep-backport 0029-0036): DDR/LLCC follow the CPUs' memory needs.
 # The SCMI vendor protocol does not autoload; optional, never fatal.
 modprobe -q qcom_generic_ext 2>/dev/null && modprobe -q scmi_qcom_memlat_devfreq 2>/dev/null || true
-already_held=0
-[ -d /sys/module/icc_hold ] && already_held=1
-# Hold all 5 non-lane UFS clocks through s2idle: since f07317a8d57f
-# (linux-book4 7.3.4-5) ufs-qcom no longer leaks enables on them, and
-# clks=ref_clk alone still lost UFS on 3 Dec 2026 (7.3.4-6), so restore
-# all 5 (core_clk, bus_aggr_clk, iface_clk, core_clk_unipro, ref_clk)
-# to match the 0-loss 7.3.4-4 baseline.
-# suspend_only=1 keeps interconnect votes at 0 while awake (so DDR/LLCC/NOC
-# can scale down instead of being pinned at max) and raises them only across
-# PM_SUSPEND_PREPARE..PM_POST_SUSPEND; fall back for older kernels without it.
-modprobe icc_hold nodes=/soc@0/ufshc@1d84000 tag=3 clks=core_clk,bus_aggr_clk,iface_clk,core_clk_unipro,ref_clk suspend_only=1 2>/dev/null ||
-    modprobe icc_hold nodes=/soc@0/ufshc@1d84000 tag=3 clks=core_clk,bus_aggr_clk,iface_clk,core_clk_unipro,ref_clk
-# Without a verified hold, releasing the boot votes breaks UFS on resume.
-if [ "$already_held" = 0 ] && ! dmesg | grep -q 'icc_hold: holding [1-9][0-9]* paths (tag 3)'; then
-    echo "icc_hold holds no UFS path; boot votes NOT released" >&2; exit 1
+if [ "$(cat /sys/module/ufs_qcom/parameters/suspend_hold 2>/dev/null || echo N)" = Y ]; then
+    ufs_hold_desc="UFS held (in-kernel)"
+else
+    already_held=0
+    [ -d /sys/module/icc_hold ] && already_held=1
+    # Hold all 5 non-lane UFS clocks through s2idle: since f07317a8d57f
+    # (linux-book4 7.3.4-5) ufs-qcom no longer leaks enables on them, and
+    # clks=ref_clk alone still lost UFS on 3 Dec 2026 (7.3.4-6), so restore
+    # all 5 (core_clk, bus_aggr_clk, iface_clk, core_clk_unipro, ref_clk)
+    # to match the 0-loss 7.3.4-4 baseline.
+    # suspend_only=1 keeps interconnect votes at 0 while awake (so DDR/LLCC/NOC
+    # can scale down instead of being pinned at max) and raises them only across
+    # PM_SUSPEND_PREPARE..PM_POST_SUSPEND; fall back for older kernels without it.
+    modprobe icc_hold nodes=/soc@0/ufshc@1d84000 tag=3 clks=core_clk,bus_aggr_clk,iface_clk,core_clk_unipro,ref_clk suspend_only=1 2>/dev/null ||
+        modprobe icc_hold nodes=/soc@0/ufshc@1d84000 tag=3 clks=core_clk,bus_aggr_clk,iface_clk,core_clk_unipro,ref_clk
+    # Without a verified hold, releasing the boot votes breaks UFS on resume.
+    if [ "$already_held" = 0 ] && ! dmesg | grep -q 'icc_hold: holding [1-9][0-9]* paths (tag 3)'; then
+        echo "icc_hold holds no UFS path; boot votes NOT released" >&2; exit 1
+    fi
+    # An older icc_hold ignores clks= (or a clock failed to hold): say so.
+    dmesg | grep -q 'icc_hold: holding 5 clocks' ||
+        echo "icc_hold holds fewer than 5 UFS clocks: UFS may fail to resume from s2idle" >&2
+    ufs_hold_desc="UFS held (icc_hold)"
 fi
-# An older icc_hold ignores clks= (or a clock failed to hold): say so.
-dmesg | grep -q 'icc_hold: holding 5 clocks' ||
-    echo "icc_hold holds fewer than 5 UFS clocks: UFS may fail to resume from s2idle" >&2
 # Release the boot votes after the internal audio card has bound (ADSP attached).
 i=0
 while [ $i -lt 90 ] && ! grep -q 'X1E80100-GalaxyBook4Edge' /proc/asound/cards 2>/dev/null; do
@@ -56,4 +61,4 @@ for p in $(find /sys/devices -name state_synced); do
         fi
     }
 done
-echo "el1tmr loaded, AOSD $([ -d /sys/module/aoss_cxsd_only ] && echo off || echo allowed), UFS held, sync_state forced on $n provider(s)"
+echo "el1tmr loaded, AOSD $([ -d /sys/module/aoss_cxsd_only ] && echo off || echo allowed), $ufs_hold_desc, sync_state forced on $n provider(s)"

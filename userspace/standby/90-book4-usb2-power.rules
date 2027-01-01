@@ -1,0 +1,29 @@
+# Active/idle USB2 runtime PM for the Samsung Galaxy Book4 Edge 14.
+# usbcore.autosuspend=-1 keeps external USB-C hubs (a600000.usb, a800000.usb)
+# awake, but also leaves the internal USB2 controller (a200000.usb, hosting
+# only the fingerprint reader) active at idle. Allow a200000.usb, its xhci-hcd
+# host, and its child USB devices to runtime-suspend (~0.3 W idle savings).
+#
+# Supersedes 90-book4-fingerprint.rules (which pinned 1c7a:05a1 to
+# power/control=on). Adapted from omacom/omarchy-pkgs#7198.
+# If fprintd-enroll ever hits a disconnect, temporarily write "on" to
+# /sys/bus/usb/devices/<dev>/power/control for 1c7a:05a1 while enrolling.
+
+ACTION!="add|bind|change", GOTO="book4_usb2_power_end"
+SUBSYSTEM=="platform", KERNEL=="a200000.usb", DRIVER=="dwc3-qcom", GOTO="book4_usb2_power_check"
+SUBSYSTEM=="platform", KERNELS=="a200000.usb", DRIVER=="xhci-hcd", GOTO="book4_usb2_power_check"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", KERNELS=="a200000.usb", GOTO="book4_usb2_power_check"
+GOTO="book4_usb2_power_end"
+
+LABEL="book4_usb2_power_check"
+TEST!="/sys/firmware/devicetree/base/compatible", GOTO="book4_usb2_power_end"
+PROGRAM!="/usr/bin/grep -qzaFx samsung,galaxy-book4-edge-14 /sys/firmware/devicetree/base/compatible", GOTO="book4_usb2_power_end"
+
+SUBSYSTEM=="platform", KERNEL=="a200000.usb", DRIVER=="dwc3-qcom", \
+  ATTR{power/autosuspend_delay_ms}="200", ATTR{power/control}="auto"
+SUBSYSTEM=="platform", KERNELS=="a200000.usb", DRIVER=="xhci-hcd", \
+  ATTR{power/control}="auto"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", KERNELS=="a200000.usb", \
+  ATTR{power/autosuspend_delay_ms}="200", ATTR{power/control}="auto"
+
+LABEL="book4_usb2_power_end"

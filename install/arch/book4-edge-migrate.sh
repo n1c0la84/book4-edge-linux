@@ -78,7 +78,7 @@ replace /usr/local/bin/book4-boot
 replace /usr/local/share/book4/x1-el2-book4.dtso
 replace /etc/pacman.d/hooks/91-book4-boot.hook
 replace /etc/pacman.d/hooks/61-book4-boot-remove.hook
-for r in 90-book4-fingerprint 90-book4-usb-nowake 91-book4-boost 99-book4-keyboard; do
+for r in 90-book4-usb2-power 90-book4-usb-nowake 91-book4-boost 99-book4-keyboard; do
     retire "/etc/udev/rules.d/$r.rules" "/usr/lib/udev/rules.d/$r.rules"
 done
 for m in book4-no-battmgr book4-no-pwrlmts book4-spss-nvm; do
