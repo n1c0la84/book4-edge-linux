@@ -36,7 +36,7 @@ Intentionally omitted to avoid duplicating already-posted work:
 - Note related open series on linux-media: Gourav Kumar's
   [v2,1/5] "media: iris: Tear the core down when the firmware does not
   become ready" (22 Dec 2026) overlaps conceptually with the timeout path
-  in patch 2 — check coordination before sending.
+  in patch 2 -- check coordination before sending.
 
 Thanks,
 Nicola Nicodemo
@@ -49,6 +49,6 @@ Nicola Nicodemo
 # [ ] Check status of Gourav Kumar's [v2,1/5] and Alex Ray's runtime-PM
 #     deadlock patch (19 Dec 2026) on lore.kernel.org/linux-media before
 #     sending, and mention any interaction in the cover letter.
-# [ ] Add your Signed-off-by: line to both patches (e.g. git format-patch -s
+# [x] Add your Signed-off-by: line to both patches (e.g. git format-patch -s
 #     or git commit --amend -s) and remove these # comment lines.
 # [ ] Send as plain text via git send-email.

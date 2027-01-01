@@ -27,7 +27,13 @@ disable_work_sync(&ctrl->status_work) in the remove and probe error
 paths.
 
 Fixes: 74e79da9fd46 ("soundwire: qcom: add runtime pm support")
+Signed-off-by: Nicola Nicodemo <nicola084@gmail.com>
 ---
+
+Note: root-cause analysis and patch drafting were assisted by an AI
+coding agent under my direction; I reviewed the changes and tested them
+on Samsung Galaxy Book4 Edge 14" (X1E80100) hardware and compile-tested
+against mainline 4282ca8931bb (W=1).
  drivers/soundwire/qcom.c | 77 +++++++++++++++++++++++++++++++++++++---
  1 file changed, 72 insertions(+), 5 deletions(-)
 

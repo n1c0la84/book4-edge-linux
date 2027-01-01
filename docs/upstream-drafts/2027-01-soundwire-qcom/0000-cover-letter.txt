@@ -44,7 +44,7 @@ Nicola Nicodemo
 # [x] Review both patches and compile-test on mainline 7.5-rc1
 #     (4282ca8931bb8199f569bb2bb46752b22b6b31f4) with CONFIG_SOUNDWIRE_QCOM
 #     (W=1, per-patch bisect: 0 errors, 0 warnings).
-# [ ] Add your Signed-off-by: line to both patches (e.g. git format-patch -s
+# [x] Add your Signed-off-by: line to both patches (e.g. git format-patch -s
 #     or git commit --amend -s) and remove these # comment lines.
 # [ ] Re-verify no overlap with newer posts on lore.kernel.org/linux-sound
 #     (e.g. Marek Szyprowski's series or Shawn Guo / Ajay Kumar Nandam fixes).

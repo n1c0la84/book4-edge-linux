@@ -26,7 +26,13 @@ iris_wait_for_system_response() times out.
 
 Fixes: abf5bac63f68 ("media: iris: implement the boot sequence of the firmware")
 Fixes: fb583a214337 ("media: iris: introduce host firmware interface with necessary hooks")
+Signed-off-by: Nicola Nicodemo <nicola084@gmail.com>
 ---
+
+Note: root-cause analysis and patch drafting were assisted by an AI
+coding agent under my direction; I reviewed the changes and tested them
+on Samsung Galaxy Book4 Edge 14" (X1E80100) hardware and compile-tested
+against mainline 4282ca8931bb (W=1).
  drivers/media/platform/qcom/iris/iris_core.c  | 24 ++++++++++++++++---
  drivers/media/platform/qcom/iris/iris_core.h  |  2 ++
  .../platform/qcom/iris/iris_hfi_common.c      |  8 +++++++

@@ -15,7 +15,13 @@ Disable ctrl->irq (and ctrl->wake_irq if enabled) before calling
 sdw_bus_master_delete() in both paths.
 
 Fixes: 02efb49aa805 ("soundwire: qcom: add support for SoundWire controller")
+Signed-off-by: Nicola Nicodemo <nicola084@gmail.com>
 ---
+
+Note: root-cause analysis and patch drafting were assisted by an AI
+coding agent under my direction; I reviewed the changes and tested them
+on Samsung Galaxy Book4 Edge 14" (X1E80100) hardware and compile-tested
+against mainline 4282ca8931bb (W=1).
  drivers/soundwire/qcom.c | 10 ++++++++++
  1 file changed, 10 insertions(+)
 
