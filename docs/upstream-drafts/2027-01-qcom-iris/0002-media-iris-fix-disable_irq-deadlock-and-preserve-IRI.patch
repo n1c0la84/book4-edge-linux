@@ -1,0 +1,263 @@
+From 61098bd71ca28166850cbd6a86564e351f18658c Mon Sep 17 00:00:00 2001
+From: Nicola Nicodemo <nicola084@gmail.com>
+Date: Fri, 1 Jan 2027 19:20:08 +0100
+Subject: [PATCH 2/2] media: iris: fix disable_irq deadlock and preserve
+ IRIS_CORE_ERROR in core_init
+
+iris_vpu_power_off() calls blocking disable_irq(core->irq) while callers
+hold core->lock, while iris_hfi_isr_handler() acquires core->lock.  If
+an interrupt thread runs concurrently with power-off (during
+iris_core_deinit(), iris_core_init() error unwind, or runtime
+suspend/resume), disable_irq() waits for the IRQ thread while the IRQ
+thread waits on core->lock, causing an AB-BA deadlock.
+
+Track power/IRQ state with core->hw_powered, disable the IRQ with
+disable_irq_nosync() before powering down the VPU, ignore interrupts in
+iris_hfi_isr_handler() when !core->hw_powered (re-enabling the IRQ to
+keep enable/disable depth balanced unless watchdog is set), and call
+synchronize_irq() outside core->lock in iris_core_deinit(),
+iris_core_init()'s error_power_off path, iris_pm_suspend(), and
+iris_pm_resume().
+
+Also preserve IRIS_CORE_ERROR on entry to iris_core_init() instead of
+overwriting it with IRIS_CORE_DEINIT, serialize core->state updates to
+IRIS_CORE_ERROR under core->lock, and schedule sys_error_handler when
+iris_wait_for_system_response() times out.
+
+Fixes: abf5bac63f68 ("media: iris: implement the boot sequence of the firmware")
+Fixes: fb583a214337 ("media: iris: introduce host firmware interface with necessary hooks")
+---
+ drivers/media/platform/qcom/iris/iris_core.c  | 24 ++++++++++++++++---
+ drivers/media/platform/qcom/iris/iris_core.h  |  2 ++
+ .../platform/qcom/iris/iris_hfi_common.c      |  8 +++++++
+ .../qcom/iris/iris_hfi_gen2_response.c        |  3 +--
+ drivers/media/platform/qcom/iris/iris_probe.c | 16 ++++++++++++-
+ .../platform/qcom/iris/iris_vpu_common.c      | 11 ++++++---
+ 6 files changed, 55 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/media/platform/qcom/iris/iris_core.c b/drivers/media/platform/qcom/iris/iris_core.c
+index 39299a5..9907e26 100644
+--- a/drivers/media/platform/qcom/iris/iris_core.c
++++ b/drivers/media/platform/qcom/iris/iris_core.c
+@@ -3,6 +3,7 @@
+  * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+  */
+ 
++#include <linux/interrupt.h>
+ #include <linux/pm_runtime.h>
+ 
+ #include "iris_core.h"
+@@ -13,6 +14,7 @@
+ 
+ void iris_core_deinit(struct iris_core *core)
+ {
++	bool need_sync = false;
+ 	int ret;
+ 
+ 	ret = pm_runtime_resume_and_get(core->dev);
+@@ -24,11 +26,19 @@ void iris_core_deinit(struct iris_core *core)
+ 		if (!ret)
+ 			iris_vpu_power_off(core);
+ 
+-		iris_hfi_queues_deinit(core);
+-		core->state = IRIS_CORE_DEINIT;
++		core->state = IRIS_CORE_ERROR;
++		need_sync = true;
+ 	}
+ 	mutex_unlock(&core->lock);
+ 
++	if (need_sync) {
++		synchronize_irq(core->irq);
++		mutex_lock(&core->lock);
++		iris_hfi_queues_deinit(core);
++		core->state = IRIS_CORE_DEINIT;
++		mutex_unlock(&core->lock);
++	}
++
+ 	if (!ret)
+ 		pm_runtime_put_sync(core->dev);
+ }
+@@ -43,7 +53,11 @@ static int iris_wait_for_system_response(struct iris_core *core)
+ 	ret = wait_for_completion_timeout(&core->core_init_done,
+ 					  msecs_to_jiffies(HW_RESPONSE_TIMEOUT_VALUE));
+ 	if (!ret) {
++		mutex_lock(&core->lock);
+ 		core->state = IRIS_CORE_ERROR;
++		mutex_unlock(&core->lock);
++		schedule_delayed_work(&core->sys_error_handler,
++				      msecs_to_jiffies(10));
+ 		return -ETIMEDOUT;
+ 	}
+ 
+@@ -61,7 +75,7 @@ int iris_core_init(struct iris_core *core)
+ 		goto exit;
+ 	} else if (core->state == IRIS_CORE_ERROR) {
+ 		ret = -EINVAL;
+-		goto error;
++		goto exit;
+ 	}
+ 
+ 	core->state = IRIS_CORE_INIT;
+@@ -105,6 +119,10 @@ error_unload_fw:
+ 	iris_fw_unload(core);
+ error_power_off:
+ 	iris_vpu_power_off(core);
++	core->state = IRIS_CORE_ERROR;
++	mutex_unlock(&core->lock);
++	synchronize_irq(core->irq);
++	mutex_lock(&core->lock);
+ error_queue_deinit:
+ 	iris_hfi_queues_deinit(core);
+ error:
+diff --git a/drivers/media/platform/qcom/iris/iris_core.h b/drivers/media/platform/qcom/iris/iris_core.h
+index 3e4cf65..a668541 100644
+--- a/drivers/media/platform/qcom/iris/iris_core.h
++++ b/drivers/media/platform/qcom/iris/iris_core.h
+@@ -82,6 +82,7 @@ struct qcom_ubwc_cfg_data;
+  * @inst_fw_caps_dec: an array of supported instance capabilities by decoder
+  * @inst_fw_caps_enc: an array of supported instance capabilities by encoder
+  * @iova_state: a pointer to an array of dma_iova_state entries reserved for restricted IOVA region
++ * @hw_powered: tracks whether VPU power/clocks and IRQ are currently enabled
+  */
+ 
+ struct iris_core {
+@@ -129,6 +130,7 @@ struct iris_core {
+ 	struct platform_inst_fw_cap		inst_fw_caps_dec[INST_FW_CAP_MAX];
+ 	struct platform_inst_fw_cap		inst_fw_caps_enc[INST_FW_CAP_MAX];
+ 	struct dma_iova_state			*iova_state;
++	bool					hw_powered;
+ };
+ 
+ int iris_core_init(struct iris_core *core);
+diff --git a/drivers/media/platform/qcom/iris/iris_hfi_common.c b/drivers/media/platform/qcom/iris/iris_hfi_common.c
+index dad906d..2a1685e 100644
+--- a/drivers/media/platform/qcom/iris/iris_hfi_common.c
++++ b/drivers/media/platform/qcom/iris/iris_hfi_common.c
+@@ -105,6 +105,14 @@ irqreturn_t iris_hfi_isr_handler(int irq, void *data)
+ 		return IRQ_NONE;
+ 
+ 	mutex_lock(&core->lock);
++	if (!core->hw_powered) {
++		bool wd = !!iris_vpu_watchdog(core, core->intr_status);
++
++		mutex_unlock(&core->lock);
++		if (!wd)
++			enable_irq(irq);
++		return IRQ_HANDLED;
++	}
+ 	pm_runtime_mark_last_busy(core->dev);
+ 	iris_vpu_clear_interrupt(core);
+ 	mutex_unlock(&core->lock);
+diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c b/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
+index 0c4ee63..49c1dd1 100644
+--- a/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
++++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
+@@ -280,9 +280,8 @@ static int iris_hfi_gen2_handle_system_error(struct iris_core *core,
+ 	if (pkt)
+ 		dev_err(core->dev, "received system error of type %#x\n", pkt->type);
+ 
+-	core->state = IRIS_CORE_ERROR;
+-
+ 	mutex_lock(&core->lock);
++	core->state = IRIS_CORE_ERROR;
+ 	list_for_each_entry(instance, &core->instances, list)
+ 		iris_inst_change_state(instance, IRIS_INST_ERROR);
+ 	mutex_unlock(&core->lock);
+diff --git a/drivers/media/platform/qcom/iris/iris_probe.c b/drivers/media/platform/qcom/iris/iris_probe.c
+index 3c9bee9..0e651eb 100644
+--- a/drivers/media/platform/qcom/iris/iris_probe.c
++++ b/drivers/media/platform/qcom/iris/iris_probe.c
+@@ -5,6 +5,7 @@
+ 
+ #include <linux/clk.h>
+ #include <linux/interconnect.h>
++#include <linux/interrupt.h>
+ #include <linux/module.h>
+ #include <linux/pm_domain.h>
+ #include <linux/pm_opp.h>
+@@ -381,6 +382,7 @@ err_unresv_iova_region:
+ static int __maybe_unused iris_pm_suspend(struct device *dev)
+ {
+ 	struct iris_core *core;
++	bool need_sync = false;
+ 	int ret = 0;
+ 
+ 	core = dev_get_drvdata(dev);
+@@ -390,16 +392,22 @@ static int __maybe_unused iris_pm_suspend(struct device *dev)
+ 		goto exit;
+ 
+ 	ret = iris_hfi_pm_suspend(core);
++	if (!ret)
++		need_sync = true;
+ 
+ exit:
+ 	mutex_unlock(&core->lock);
+ 
++	if (need_sync)
++		synchronize_irq(core->irq);
++
+ 	return ret;
+ }
+ 
+ static int __maybe_unused iris_pm_resume(struct device *dev)
+ {
+ 	struct iris_core *core;
++	bool need_sync = false;
+ 	int ret = 0;
+ 
+ 	core = dev_get_drvdata(dev);
+@@ -409,11 +417,17 @@ static int __maybe_unused iris_pm_resume(struct device *dev)
+ 		goto exit;
+ 
+ 	ret = iris_hfi_pm_resume(core);
+-	pm_runtime_mark_last_busy(core->dev);
++	if (ret)
++		need_sync = true;
++	else
++		pm_runtime_mark_last_busy(core->dev);
+ 
+ exit:
+ 	mutex_unlock(&core->lock);
+ 
++	if (need_sync)
++		synchronize_irq(core->irq);
++
+ 	return ret;
+ }
+ 
+diff --git a/drivers/media/platform/qcom/iris/iris_vpu_common.c b/drivers/media/platform/qcom/iris/iris_vpu_common.c
+index f277120..6ad0806 100644
+--- a/drivers/media/platform/qcom/iris/iris_vpu_common.c
++++ b/drivers/media/platform/qcom/iris/iris_vpu_common.c
+@@ -234,13 +234,17 @@ void iris_vpu_power_off_hw(struct iris_core *core)
+ 
+ void iris_vpu_power_off(struct iris_core *core)
+ {
++	if (!core->hw_powered)
++		return;
++
++	core->hw_powered = false;
++	if (!iris_vpu_watchdog(core, core->intr_status))
++		disable_irq_nosync(core->irq);
++
+ 	iris_opp_set_rate(core->dev, 0);
+ 	core->iris_platform_data->vpu_ops->power_off_hw(core);
+ 	core->iris_platform_data->vpu_ops->power_off_controller(core);
+ 	iris_unset_icc_bw(core);
+-
+-	if (!iris_vpu_watchdog(core, core->intr_status))
+-		disable_irq(core->irq);
+ }
+ 
+ int iris_vpu_power_on_controller(struct iris_core *core)
+@@ -525,6 +529,7 @@ int iris_vpu_power_on(struct iris_core *core)
+ 
+ 	core->iris_platform_data->vpu_ops->interrupt_init(core);
+ 	core->intr_status = 0;
++	core->hw_powered = true;
+ 	enable_irq(core->irq);
+ 
+ 	return 0;
+-- 
+2.56.1
+

@@ -1,0 +1,60 @@
+From 841652f34dd2cb572696efc3dd41ab0e8542fb27 Mon Sep 17 00:00:00 2001
+From: Nicola Nicodemo <nicola084@gmail.com>
+Date: Fri, 1 Jan 2027 19:20:08 +0100
+Subject: [PATCH 1/2] media: iris: reinit core_init_done and hold runtime PM on
+ sys error recovery
+
+When the core is reinitialised after a deinit or system error,
+core->core_init_done may still be signalled from the previous init,
+causing iris_wait_for_system_response() to return immediately before
+the firmware reports ready.
+
+In addition, iris_sys_error_handler() calls iris_core_init() after
+iris_core_deinit() has dropped its runtime-PM reference, without
+acquiring a runtime-PM reference for the reinitialisation.
+
+Reinitialise core->core_init_done before iris_hfi_core_init() and hold
+pm_runtime_resume_and_get() across iris_core_init() in
+iris_sys_error_handler().
+
+Fixes: fb583a214337 ("media: iris: introduce host firmware interface with necessary hooks")
+---
+ drivers/media/platform/qcom/iris/iris_core.c  | 1 +
+ drivers/media/platform/qcom/iris/iris_probe.c | 6 ++++++
+ 2 files changed, 7 insertions(+)
+
+diff --git a/drivers/media/platform/qcom/iris/iris_core.c b/drivers/media/platform/qcom/iris/iris_core.c
+index d558475..39299a5 100644
+--- a/drivers/media/platform/qcom/iris/iris_core.c
++++ b/drivers/media/platform/qcom/iris/iris_core.c
+@@ -92,6 +92,7 @@ int iris_core_init(struct iris_core *core)
+ 	core->iris_firmware_data->init_hfi_ops(core);
+ 	iris_session_init_caps(core);
+ 
++	reinit_completion(&core->core_init_done);
+ 	ret = iris_hfi_core_init(core);
+ 	if (ret)
+ 		goto error_unload_fw;
+diff --git a/drivers/media/platform/qcom/iris/iris_probe.c b/drivers/media/platform/qcom/iris/iris_probe.c
+index 343e44c..3c9bee9 100644
+--- a/drivers/media/platform/qcom/iris/iris_probe.c
++++ b/drivers/media/platform/qcom/iris/iris_probe.c
+@@ -269,9 +269,15 @@ static void iris_sys_error_handler(struct work_struct *work)
+ {
+ 	struct iris_core *core =
+ 			container_of(work, struct iris_core, sys_error_handler.work);
++	int ret;
+ 
+ 	iris_core_deinit(core);
++	ret = pm_runtime_resume_and_get(core->dev);
++	if (ret < 0)
++		return;
++
+ 	iris_core_init(core);
++	pm_runtime_put_sync(core->dev);
+ }
+ 
+ static int iris_probe(struct platform_device *pdev)
+-- 
+2.56.1
+

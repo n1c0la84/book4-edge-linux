@@ -1,0 +1,52 @@
+From eba09a335125aebabb66ca58c91ce460031f257b Mon Sep 17 00:00:00 2001
+From: Nicola Nicodemo <nicola084@gmail.com>
+Date: Fri, 1 Jan 2027 19:20:20 +0100
+Subject: [PATCH 1/2] soundwire: qcom: quiesce controller IRQs before bus
+ deletion
+
+qcom_swrm_remove() and the err_master_add error path in
+qcom_swrm_probe() call sdw_bus_master_delete() without first disabling
+the controller IRQ.  While the bus is being torn down,
+qcom_swrm_irq_handler() can continue enumerating peripherals and call
+sdw_slave_add(), producing duplicate sysfs entries (-EEXIST) on a
+Samsung Galaxy Book4 Edge 14" (X1E80100).
+
+Disable ctrl->irq (and ctrl->wake_irq if enabled) before calling
+sdw_bus_master_delete() in both paths.
+
+Fixes: 02efb49aa805 ("soundwire: qcom: add support for SoundWire controller")
+---
+ drivers/soundwire/qcom.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/soundwire/qcom.c b/drivers/soundwire/qcom.c
+index e48baf0..4ff7004 100644
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -2130,6 +2130,11 @@ static int qcom_swrm_probe(struct platform_device *pdev)
+ 	return 0;
+ 
+ err_master_add:
++	if (!irqd_irq_disabled(irq_get_irq_data(ctrl->irq)))
++		disable_irq(ctrl->irq);
++	if (ctrl->wake_irq > 0 &&
++	    !irqd_irq_disabled(irq_get_irq_data(ctrl->wake_irq)))
++		disable_irq(ctrl->wake_irq);
+ 	sdw_bus_master_delete(&ctrl->bus);
+ err_clk:
+ 	/* tear down cross-link + mask peer IRQs before devres frees us */
+@@ -2160,6 +2165,11 @@ static void qcom_swrm_remove(struct platform_device *pdev)
+ 	}
+ 
+ 	pm_runtime_get_sync(&pdev->dev);
++	if (!irqd_irq_disabled(irq_get_irq_data(ctrl->irq)))
++		disable_irq(ctrl->irq);
++	if (ctrl->wake_irq > 0 &&
++	    !irqd_irq_disabled(irq_get_irq_data(ctrl->wake_irq)))
++		disable_irq(ctrl->wake_irq);
+ 	/* delete bus before dropping peer_ctrl; in-flight ops deref it */
+ 	sdw_bus_master_delete(&ctrl->bus);
+ 
+-- 
+2.56.1
+

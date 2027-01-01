@@ -1,0 +1,50 @@
+# DRAFT, not sent. Plain-text cover letter for git send-email.
+# Before sending (see the checklist at the end), remove these # lines.
+#
+# To:  Srinivas Kandagatla <srini@kernel.org>
+#      Vinod Koul <vkoul@kernel.org>
+#      Bard Liao <yung-chuan.liao@linux.intel.com>
+# Cc:  Pierre-Louis Bossart <pierre-louis.bossart@linux.dev>
+#      linux-sound@vger.kernel.org
+#      linux-arm-msm@vger.kernel.org
+# base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4 (mainline 7.5-rc1)
+
+Subject: [PATCH 0/2] soundwire: qcom: quiesce IRQs on remove and defer slave status handling
+
+Hi,
+
+This two-patch series fixes two remaining races in drivers/soundwire/qcom.c
+observed on a Samsung Galaxy Book4 Edge 14" (X1E80100, four WSA8835 speaker
+amplifiers and a WCD9380 headset codec):
+
+1) Quiesce controller IRQs before sdw_bus_master_delete() in
+   qcom_swrm_remove() and qcom_swrm_probe()'s err_master_add path, so
+   qcom_swrm_irq_handler() cannot re-enumerate and call sdw_slave_add()
+   (-EEXIST) while the bus is being torn down.
+
+2) Defer sdw_handle_slave_status() to a dedicated status_work work_struct
+   (as cadence_master and amd_manager do) to avoid runtime-PM
+   self-deadlocks when a peripheral raises SDW_SLAVE_ALERT from either
+   swrm_runtime_resume() or the threaded IRQ handler concurrently with
+   swrm_runtime_suspend().  This series reuses mainline's ctrl->intr_lock
+   introduced in commit 145d6af78660.
+
+Intentionally omitted to avoid duplicating merged or already-posted work:
+- IRQF_TRIGGER_RISING -> DT trigger fix (already posted by Marek Szyprowski
+  and Birk Skyum on linux-sound).
+- Runtime PM / hclk balance in qcom_swrm_remove(), clk_prepare_enable()
+  check, intr_lock serialization, and offset2 guard (already merged in
+  mainline 7.5-rc1: 666034b20ec2, 3a872d6a6e6c, 145d6af78660, 03f82dc5f175).
+
+Thanks,
+Nicola Nicodemo
+
+# ---------------------------------------------------------------------
+# Checklist before sending (owner):
+# [ ] Review both patches and compile-test on mainline 7.5-rc1
+#     (4282ca8931bb8199f569bb2bb46752b22b6b31f4) with CONFIG_SOUNDWIRE_QCOM.
+# [ ] Add your Signed-off-by: line to both patches (e.g. git format-patch -s
+#     or git commit --amend -s) and remove these # comment lines.
+# [ ] Re-verify no overlap with newer posts on lore.kernel.org/linux-sound
+#     (e.g. Marek Szyprowski's series or Shawn Guo / Ajay Kumar Nandam fixes).
+# [ ] Send as plain text via git send-email (with --in-reply-to if chaining).

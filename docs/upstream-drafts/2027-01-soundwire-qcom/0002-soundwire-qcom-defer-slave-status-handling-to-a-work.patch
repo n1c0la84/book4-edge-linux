@@ -1,0 +1,201 @@
+From 459055691100ce8e47a6bce6848d17b602bdc947 Mon Sep 17 00:00:00 2001
+From: Nicola Nicodemo <nicola084@gmail.com>
+Date: Fri, 1 Jan 2027 19:20:20 +0100
+Subject: [PATCH 2/2] soundwire: qcom: defer slave status handling to a
+ workqueue
+
+Calling sdw_handle_slave_status() synchronously from
+swrm_runtime_resume() or the threaded IRQ handler causes a runtime-PM
+self-deadlock whenever a peripheral reports SDW_SLAVE_ALERT (as
+wcd9380-codec does):
+
+- From swrm_runtime_resume() (when clock_stop_not_supported is set),
+  sdw_handle_slave_alerts() calls pm_runtime_get_sync(&slave->dev)
+  while the parent controller is still in RPM_RESUMING, deadlocking on
+  its own runtime resume and leaving ASoC/userspace wedged in D state.
+- From qcom_swrm_irq_handler(), calling sdw_handle_slave_alerts()
+  inside the threaded IRQ handler deadlocks with
+  synchronize_irq(ctrl->irq) in swrm_runtime_suspend() if the
+  controller is concurrently runtime-suspending.
+
+Defer sdw_handle_slave_status() to a dedicated status_work work_struct
+(as cadence_master and amd_manager do) that reads SWRM_MCP_SLV_STATUS
+into a local array under pm_runtime_get_sync(ctrl->dev).  Mask
+SLAVE_PEND_IRQ in the IRQ handler until status_work handles and clears
+the alert, mark the controller active before qcom_swrm_init(), and call
+disable_work_sync(&ctrl->status_work) in the remove and probe error
+paths.
+
+Fixes: 74e79da9fd46 ("soundwire: qcom: add runtime pm support")
+---
+ drivers/soundwire/qcom.c | 77 +++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 72 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/soundwire/qcom.c b/drivers/soundwire/qcom.c
+index 4ff7004..c704565 100644
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -17,6 +17,7 @@
+ #include <linux/slab.h>
+ #include <linux/pm_wakeirq.h>
+ #include <linux/slimbus.h>
++#include <linux/workqueue.h>
+ #include <linux/soundwire/sdw.h>
+ #include <linux/soundwire/sdw_registers.h>
+ #include <sound/pcm_params.h>
+@@ -236,6 +237,7 @@ struct qcom_swrm_ctrl {
+ 	struct mutex port_lock;
+ 	/* Interrupt mask and broadcast completion lock */
+ 	struct mutex intr_lock;
++	struct work_struct status_work;
+ 	struct clk *hclk;
+ 	int irq;
+ 	u32 ee;
+@@ -834,6 +836,66 @@ static void qcom_swrm_complete_broadcast(struct qcom_swrm_ctrl *ctrl)
+ 	}
+ }
+ 
++static void qcom_swrm_update_intr_mask(struct qcom_swrm_ctrl *ctrl,
++				       u32 clear, u32 set)
++{
++	guard(mutex)(&ctrl->intr_lock);
++
++	ctrl->intr_mask = (ctrl->intr_mask & ~clear) | set;
++	if (ctrl->version < SWRM_VERSION_2_0_0)
++		ctrl->reg_write(ctrl,
++				ctrl->reg_layout[SWRM_REG_INTERRUPT_MASK_ADDR],
++				ctrl->intr_mask);
++	ctrl->reg_write(ctrl, ctrl->reg_layout[SWRM_REG_INTERRUPT_CPU_EN],
++			ctrl->intr_mask);
++}
++
++static void qcom_swrm_read_slave_status(struct qcom_swrm_ctrl *ctrl,
++					enum sdw_slave_status status[])
++{
++	u32 val;
++	int i;
++
++	ctrl->reg_read(ctrl, SWRM_MCP_SLV_STATUS, &val);
++	status[0] = SDW_SLAVE_UNATTACHED;
++
++	for (i = 1; i <= SDW_MAX_DEVICES; i++)
++		status[i] = (val >> (i * SWRM_MCP_SLV_STATUS_SZ)) &
++			    SWRM_MCP_SLV_STATUS_MASK;
++}
++
++static void qcom_swrm_status_work(struct work_struct *work)
++{
++	struct qcom_swrm_ctrl *ctrl =
++		container_of(work, struct qcom_swrm_ctrl, status_work);
++	enum sdw_slave_status status[SDW_MAX_DEVICES + 1];
++	int ret;
++
++	ret = pm_runtime_get_sync(ctrl->dev);
++	if (ret < 0 && (ret != -EACCES || pm_runtime_status_suspended(ctrl->dev))) {
++		if (ret != -EACCES)
++			dev_err_ratelimited(ctrl->dev,
++					    "pm_runtime_get_sync failed in %s, ret %d\n",
++					    __func__, ret);
++		pm_runtime_put_noidle(ctrl->dev);
++		return;
++	}
++
++	qcom_swrm_read_slave_status(ctrl, status);
++	sdw_handle_slave_status(&ctrl->bus, status);
++
++	/*
++	 * Clear any slave alert latched while status handling ran, then
++	 * unmask SLAVE_PEND_IRQ so subsequent alerts are delivered.
++	 */
++	ctrl->reg_write(ctrl, ctrl->reg_layout[SWRM_REG_INTERRUPT_CLEAR],
++			SWRM_INTERRUPT_STATUS_SLAVE_PEND_IRQ);
++	qcom_swrm_update_intr_mask(ctrl, 0, SWRM_INTERRUPT_STATUS_SLAVE_PEND_IRQ);
++
++	pm_runtime_mark_last_busy(ctrl->dev);
++	pm_runtime_put_autosuspend(ctrl->dev);
++}
++
+ static irqreturn_t qcom_swrm_irq_handler(int irq, void *dev_id)
+ {
+ 	struct qcom_swrm_ctrl *ctrl = dev_id;
+@@ -864,7 +926,9 @@ static irqreturn_t qcom_swrm_irq_handler(int irq, void *dev_id)
+ 					dev_err_ratelimited(ctrl->dev,
+ 					    "no slave alert found.spurious interrupt\n");
+ 				} else {
+-					sdw_handle_slave_status(&ctrl->bus, ctrl->status);
++					qcom_swrm_update_intr_mask(ctrl,
++						SWRM_INTERRUPT_STATUS_SLAVE_PEND_IRQ, 0);
++					schedule_work(&ctrl->status_work);
+ 				}
+ 
+ 				break;
+@@ -878,7 +942,7 @@ static irqreturn_t qcom_swrm_irq_handler(int irq, void *dev_id)
+ 				} else {
+ 					qcom_swrm_get_device_status(ctrl);
+ 					qcom_swrm_enumerate(&ctrl->bus);
+-					sdw_handle_slave_status(&ctrl->bus, ctrl->status);
++					schedule_work(&ctrl->status_work);
+ 				}
+ 				break;
+ 			case SWRM_INTERRUPT_STATUS_MASTER_CLASH_DET:
+@@ -2003,6 +2067,7 @@ static int qcom_swrm_probe(struct platform_device *pdev)
+ 	dev_set_drvdata(&pdev->dev, ctrl);
+ 	mutex_init(&ctrl->port_lock);
+ 	mutex_init(&ctrl->intr_lock);
++	INIT_WORK(&ctrl->status_work, qcom_swrm_status_work);
+ 	init_completion(&ctrl->broadcast);
+ 	init_completion(&ctrl->enumeration);
+ 
+@@ -2095,6 +2160,7 @@ static int qcom_swrm_probe(struct platform_device *pdev)
+ 		goto err_clk;
+ 	}
+ 
++	pm_runtime_set_active(dev);
+ 	qcom_swrm_init(ctrl);
+ 
+ 	if (ctrl->mm_role == QCOM_SWRM_MM_PRIMARY && ctrl->peer_ctrl) {
+@@ -2118,7 +2184,6 @@ static int qcom_swrm_probe(struct platform_device *pdev)
+ 	pm_runtime_set_autosuspend_delay(dev, 3000);
+ 	pm_runtime_use_autosuspend(dev);
+ 	pm_runtime_mark_last_busy(dev);
+-	pm_runtime_set_active(dev);
+ 	pm_runtime_enable(dev);
+ 
+ #ifdef CONFIG_DEBUG_FS
+@@ -2135,6 +2200,7 @@ err_master_add:
+ 	if (ctrl->wake_irq > 0 &&
+ 	    !irqd_irq_disabled(irq_get_irq_data(ctrl->wake_irq)))
+ 		disable_irq(ctrl->wake_irq);
++	disable_work_sync(&ctrl->status_work);
+ 	sdw_bus_master_delete(&ctrl->bus);
+ err_clk:
+ 	/* tear down cross-link + mask peer IRQs before devres frees us */
+@@ -2149,6 +2215,7 @@ err_clk:
+ 		ctrl->peer_ctrl = NULL;
+ 	}
+ 	clk_disable_unprepare(ctrl->hclk);
++	pm_runtime_set_suspended(dev);
+ err_init:
+ 	return ret;
+ }
+@@ -2170,6 +2237,7 @@ static void qcom_swrm_remove(struct platform_device *pdev)
+ 	if (ctrl->wake_irq > 0 &&
+ 	    !irqd_irq_disabled(irq_get_irq_data(ctrl->wake_irq)))
+ 		disable_irq(ctrl->wake_irq);
++	disable_work_sync(&ctrl->status_work);
+ 	/* delete bus before dropping peer_ctrl; in-flight ops deref it */
+ 	sdw_bus_master_delete(&ctrl->bus);
+ 
+@@ -2233,8 +2301,7 @@ static int __maybe_unused swrm_runtime_resume(struct device *dev)
+ 		/* wait for hw enumeration to complete */
+ 		wait_for_completion_timeout(&ctrl->enumeration,
+ 					    msecs_to_jiffies(TIMEOUT_MS));
+-		qcom_swrm_get_device_status(ctrl);
+-		sdw_handle_slave_status(&ctrl->bus, ctrl->status);
++		schedule_work(&ctrl->status_work);
+ 	} else {
+ 		reset_control_reset(ctrl->audio_cgcr);
+ 
+-- 
+2.56.1
+

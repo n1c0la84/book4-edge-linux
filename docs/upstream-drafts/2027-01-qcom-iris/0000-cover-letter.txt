@@ -1,0 +1,53 @@
+# DRAFT, not sent. Plain-text cover letter for git send-email.
+# Before sending (see the checklist at the end), remove these # lines.
+#
+# To:  Vikash Garodia <vikash.garodia@oss.qualcomm.com>
+#      Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>
+# Cc:  Abhinav Kumar <abhinav.kumar@linux.dev>
+#      linux-media@vger.kernel.org
+#      linux-arm-msm@vger.kernel.org
+# base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4 (mainline 7.5-rc1)
+
+Subject: [PATCH 0/2] media: iris: fix sys_error recovery and disable_irq() deadlock
+
+Hi,
+
+This two-patch series fixes two concurrency and error-recovery bugs in
+drivers/media/platform/qcom/iris observed on a Samsung Galaxy Book4 Edge
+14" (X1E80100):
+
+1) Reinitialise core->core_init_done before iris_hfi_core_init() and hold
+   a runtime-PM reference across iris_core_init() in
+   iris_sys_error_handler(), so recovery waits for the new init response
+   and does not run powered down.
+
+2) Fix an AB-BA deadlock between iris_vpu_power_off() calling blocking
+   disable_irq(core->irq) under core->lock and iris_hfi_isr_handler()
+   acquiring core->lock.  Track power/IRQ state with core->hw_powered,
+   use disable_irq_nosync() before powering off, keep IRQ enable/disable
+   depth balanced in iris_hfi_isr_handler() when !core->hw_powered, and
+   synchronize_irq() outside core->lock.  Also preserve IRIS_CORE_ERROR
+   on entry to iris_core_init(), update core->state under core->lock, and
+   schedule sys_error_handler on iris_wait_for_system_response() timeout.
+
+Intentionally omitted to avoid duplicating already-posted work:
+- cancel_delayed_work_sync(&core->sys_error_handler) in iris_remove()
+  (already posted by Vishnu Reddy in [v3,2/4] on 19 Nov 2026).
+- Note related open series on linux-media: Gourav Kumar's
+  [v2,1/5] "media: iris: Tear the core down when the firmware does not
+  become ready" (22 Dec 2026) overlaps conceptually with the timeout path
+  in patch 2 — check coordination before sending.
+
+Thanks,
+Nicola Nicodemo
+
+# ---------------------------------------------------------------------
+# Checklist before sending (owner):
+# [ ] Review both patches and compile-test on mainline 7.5-rc1
+#     (4282ca8931bb8199f569bb2bb46752b22b6b31f4) with CONFIG_VIDEO_QCOM_IRIS.
+# [ ] Check status of Gourav Kumar's [v2,1/5] and Alex Ray's runtime-PM
+#     deadlock patch (19 Dec 2026) on lore.kernel.org/linux-media before
+#     sending, and mention any interaction in the cover letter.
+# [ ] Add your Signed-off-by: line to both patches (e.g. git format-patch -s
+#     or git commit --amend -s) and remove these # comment lines.
+# [ ] Send as plain text via git send-email.
