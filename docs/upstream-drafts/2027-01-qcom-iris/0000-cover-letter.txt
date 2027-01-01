@@ -43,8 +43,9 @@ Nicola Nicodemo
 
 # ---------------------------------------------------------------------
 # Checklist before sending (owner):
-# [ ] Review both patches and compile-test on mainline 7.5-rc1
-#     (4282ca8931bb8199f569bb2bb46752b22b6b31f4) with CONFIG_VIDEO_QCOM_IRIS.
+# [x] Review both patches and compile-test on mainline 7.5-rc1
+#     (4282ca8931bb8199f569bb2bb46752b22b6b31f4) with CONFIG_VIDEO_QCOM_IRIS
+#     (W=1, per-patch bisect + kernel-doc: 0 errors, 0 warnings).
 # [ ] Check status of Gourav Kumar's [v2,1/5] and Alex Ray's runtime-PM
 #     deadlock patch (19 Dec 2026) on lore.kernel.org/linux-media before
 #     sending, and mention any interaction in the cover letter.
