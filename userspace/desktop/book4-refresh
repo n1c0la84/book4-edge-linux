@@ -47,7 +47,7 @@ def find_edid_path():
     return None
 
 
-def build_ext_vblank_60_modeline():
+def build_ext_vblank_modeline(hz):
     edid_path = find_edid_path()
     if not edid_path:
         raise RuntimeError("no connected eDP EDID found")
@@ -90,16 +90,25 @@ def build_ext_vblank_60_modeline():
         raise RuntimeError(f"unexpected panel resolution {hact}x{vact}")
     if not (115.0 <= native_hz <= 125.0):
         raise RuntimeError(f"unexpected native refresh {native_hz:.2f} Hz")
-    if vmin is None or not (vmin <= 60 <= vmax):
-        raise RuntimeError(f"panel EDID range {vmin}-{vmax} Hz does not cover 60 Hz")
+    if hz not in (48, 60) or vmin is None or not (vmin <= hz <= vmax):
+        raise RuntimeError(f"panel EDID range {vmin}-{vmax} Hz does not cover {hz} Hz")
 
-    vtot60 = vtot * 2
-    vss60 = vss + vtot
-    vse60 = vse + vtot
+    if hz == 48:
+        # Only the SDC4189 has been checked for this experiment. Keep the
+        # true rate at or above the EDID floor even after integer rounding.
+        if (edid[:8] != bytes.fromhex("00 ff ff ff ff ff ff 00") or
+                edid[8:12] != bytes.fromhex("4c 83 89 41") or sum(edid[:128]) % 256 or
+                (pclk_khz, htot, vtot, hss, hse, vss, vse, flags) !=
+                (655130, 2980, 1832, 2912, 2920, 1808, 1816, 0x1b)):
+            raise RuntimeError("48 Hz requires the SDC4189 native timing")
+        total = pclk_khz * 1000 // (htot * hz)
+    else:
+        total = vtot * 2
+    extra = total - vtot
     return (
         f"modeline {pclk_khz / 1000:.2f} "
         f"{hact} {hss} {hse} {htot} "
-        f"{vact} {vss60} {vse60} {vtot60} "
+        f"{vact} {vss + extra} {vse + extra} {total} "
         f"{hpol} {vpol}"
     )
 
@@ -186,6 +195,21 @@ def find_edp_monitor(env=None):
     return None
 
 
+def switch_mode(mon, mode, env, vrr=None):
+    name = mon["name"]
+    x = int(mon.get("x", 0))
+    y = int(mon.get("y", 0))
+    scale = f"{float(mon.get('scale', 1)):g}"
+    transform = int(mon.get("transform", 0))
+
+    adaptive = "" if vrr is None else f", vrr = {int(vrr)}"
+    lua = (
+        f'hl.monitor({{ output = "{name}", mode = "{mode}", '
+        f'position = "{x}x{y}", scale = {scale}, transform = {transform}{adaptive} }})'
+    )
+    return run_hyprctl(["eval", lua], env=env)
+
+
 def apply_target(reason, modeline_60, sys_bus=None):
     env, _ = get_hypr_env()
     mon = find_edp_monitor(env=env)
@@ -212,16 +236,7 @@ def apply_target(reason, modeline_60, sys_bus=None):
         return
 
     mode = modeline_60 if target == 60 else "preferred"
-    x = int(mon.get("x", 0))
-    y = int(mon.get("y", 0))
-    scale = f"{float(mon.get('scale', 1)):g}"
-    transform = int(mon.get("transform", 0))
-
-    lua = (
-        f'hl.monitor({{ output = "{name}", mode = "{mode}", '
-        f'position = "{x}x{y}", scale = {scale}, transform = {transform} }})'
-    )
-    sw = run_hyprctl(["eval", lua], env=env)
+    sw = switch_mode(mon, mode, env)
     if sw.returncode != 0 or sw.stdout.strip() != "ok":
         log(f"{name}: hyprctl eval failed (rc={sw.returncode}): {sw.stdout.strip()} {sw.stderr.strip()}")
         return
@@ -418,7 +433,7 @@ def main():
         print("usage: book4-refresh [daemon|status|60|120|auto]", file=sys.stderr)
         return 2
 
-    modeline_60 = build_ext_vblank_60_modeline()
+    modeline_60 = build_ext_vblank_modeline(60)
     if cmd == "status":
         cmd_status(modeline_60)
         return 0

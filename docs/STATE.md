@@ -7,6 +7,10 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**1 January 2027 — [SDC4189 adaptive refresh experiment](display-avr.md), built only.**
+- Verified live EDID and calculated 48 Hz (vtotal 4580). Added a fixed-brightness 60/48/60 and 60/AVR/60 harness with KMS/vblank readback. Hyprland and the user bus were inaccessible and the shell had no DRM node, so picture, watts and s2idle remain untested.
+- Built the opt-in DPU 9.2 AVR module with the upstream frame_pending fix on 7.3.4-16 and verified a temporary UKI fixture. No install or reboot. Daily 60/120 policy unchanged. Omarchy's fastset requires a mode pair absent here. PSR stays parked pending a separate direct-SDP and link-standby test.
+
 **1 January 2027 — [DHH `omarchy-pkgs` backports (`linux-book4 7.3.4-17` + `a200000.usb` runtime PM), online CI `#53125731004` green, & 4C (`vreg_l10b_1p8`) overnight sleep (`0.273 W`, `16.13 mA`)](power.md#4c-vreg_l10b_1p8-overnight-sleep--standby-wrap-up-31-december1-january).**
 - **Online `[book4]` CI build `#53125731004` succeeded** (`linux-book4 7.3.4-16`, `book4-edge r796.e55528b-1`, `book4-sensors r745.375343f-1`).
 - **Ported DHH's `omacom/omarchy-pkgs` Book4 Edge 14" / kernel fixes into `linux-book4 7.3.4-17` (`book4/7.3` `47ffd94b0867`):**

@@ -1,0 +1,127 @@
+# eDP adaptive refresh on the Book4 Edge 14
+
+**1 January 2027 · experimental, built only.** Daily policy remains 60 Hz
+on battery and 120 Hz on AC. No measured 48 Hz or AVR result yet. The
+agent could read the live EDID and EC but could not access Hyprland, the
+user bus, DRM device nodes or the ESP. No suspend was initiated.
+
+## Why test AVR first
+
+The SDC4189 advertises one native mode. At 655130 kHz, 2980 pixels/line
+and 1832 lines it scans at 120.001 Hz. Moving only the front porch to
+make 3664 or 4580 lines gives 60.001 or 48.0005 Hz. The latter is
+`655.13 2880 2912 2920 2980 1800 4556 4564 4580 +hsync -vsync`.
+The EDID range and the previously read DPCD 0x007 bit 6 are evidence for
+trying this, not proof of flicker-free operation. DPCD 0x070–073 is the
+PSR capability block. Use KMS properties to check VRR support.
+
+- [Mainline 4282ca89](https://github.com/torvalds/linux/tree/4282ca8931bb8199f569bb2bb46752b22b6b31f4/drivers/gpu/drm/msm),
+  [linux-next 20261229](https://github.com/kernelorg-mirror/linux_kernel_git_next_linux-next/tree/7fb701e686ca2395cb196a473617499557d0e56c/drivers/gpu/drm/msm)
+  and its [msm-next b1aa8624](https://github.com/kernelorg-mirror/linux_kernel_git_next_linux-next/tree/b1aa8624ea18f29fee8ce2f343071d7f7563c54f/drivers/gpu/drm/msm)
+  still have the unused INTF_AVR definitions. I found no matching upstream
+  eDP AVR, seamless porch update, PSR2 or Panel Replay series in the
+  checked trees or mailing list search. The [December Surface Pro series](https://lists.openwall.net/linux-kernel/2026/12/08/2507)
+  discusses variable refresh but changes YUV handling and PSR entry delay.
+- **A.** [scuggo's AVR work as adapted for the Surface Laptop 7](https://github.com/qBitnaut/omarchy-dragon-sl7/commit/e56d2097d2345f67d3b8d735edd834ae5744ce73)
+  has [an X1E80100 report of 24 Hz idle and ~116 Hz moving](https://github.com/qBitnaut/omarchy-dragon-sl7/commit/a0189691e81c9e66753fdc3b07ba12ea89fae698).
+  Our 7.3.4 experiment keeps the native mode. Continuous AVR extends
+  blanking until the next kickoff or the 48 Hz limit. The wide-bus INTF
+  period is 1490 × 4580 = 6,824,200 cycles. The register takes total
+  cycles, as in [downstream SDE](https://android.googlesource.com/kernel/msm.git/+/494fd11726717faabf58dbf2d7f56e58baafdda1/drivers/gpu/drm/msm/sde/sde_hw_intf.c).
+  The opt-in patch gates on the 14-inch DT, eDP, SDC4189 EDID and
+  48–120 range, native timings, MSA support and confirmed DPCD 0x107
+  bit 7. The existing two-byte downspread/coding write is preserved.
+  It sets vrr_capable after link enable, checks VRR_ENABLED at kickoff,
+  triggers after flush and clears AVR on disable. No new mode_changed
+  requirement. A failed gate leaves fixed timing. PSR stays off.
+- **B.** Omarchy [2708](https://github.com/omacom/omarchy-pkgs/pull/4186)
+  implements live vertical timing updates. [3060](https://github.com/omacom/omarchy-pkgs/pull/5034)
+  requires two advertised vblank-only modes after a single-mode X13s
+  went black. A Hyprland custom mode does not satisfy that check.
+  The combined series also depends on DP/DSC changes absent here.
+  Keep that guard. Consider panel-specific fixed fastsets only if A fails.
+- **C.** [Mainline 656e6073](https://github.com/torvalds/linux/commit/656e6073024eb9b9b96fa60e3bb634fb62d09438)
+  fixes a frame_pending race that can leave idle interrupts running and a
+  frame unaccounted for. Included separately as 0001 (Omarchy 3002).
+  It may explain the December wait timeout. [Direct PSR SDP flush](https://lore.kernel.org/r/20261207-topic-psr-v1-1-e6381af51d34@oss.qualcomm.com)
+  and [Omarchy 2146, 3088 and 3089](https://github.com/omacom/omarchy-pkgs/tree/b420fb4a10850316b3276cc3f58ff1ddd10eb914/pkgbuilds/linux-omarchy-aarch64)
+  address black captures, stuck PSR_EXIT on retraining, and starting INTF
+  against an unpowered stream. They do not establish safe link-off exit
+  on this panel. Test separately with link standby, direct SDP flush and
+  the frame fix if revisiting PSR1. Check sink state *during* capture.
+  PSR can stop source scanout while the panel continues refreshing.
+
+## Test order
+
+From the repository root as the desktop user, start on battery with the
+internal panel awake at 60 Hz, no pin, no external displays. Keep the
+same static content and brightness. The first command only prints timings.
+
+```sh
+python tools/power/refresh-test.py
+python tools/power/refresh-test.py --run --pause-autobrightness
+```
+
+This checks 60 → 48 → 60 with ordinary modesets (a transition blink is
+expected). Each leg settles for 10 s then averages 45 one-second EC
+current × voltage samples. Compare the middle leg against the two outer
+legs and report their drift. Repeat if drift or background load is
+comparable to the change. The script checks Hyprland, vblank cadence,
+power, brightness, DPMS and display warnings, then restores the 60 Hz
+modeline and previously active services on normal exit or interruption.
+A failed restore needs `book4-refresh auto` and a check of both user
+services. Stop on unstable picture or panel errors.
+
+After a clean baseline, in the same checkout run the following first
+without privileges and then with the setup subcommand as your user.
+
+```sh
+bash tools/power/avr/test-uki.sh check
+bash tools/power/avr/test-uki.sh setup
+```
+
+The check uses a synthetic initramfs. Setup requires matching 7.3.4-16
+or -17 packages and a daily EL2 UKI containing uncompressed msm.ko.
+It appends a module archive to a **copy** of the initramfs, verifies
+the payload and adds a manual Limine entry. No rootfs module or default
+entry changes. The test module and UKI are unsigned. The module may
+taint the kernel. Save work before booting **Book4 AVR test** once.
+If the panel blanks, reboot to the normal entry. Do not unload live msm.
+
+```sh
+cat /sys/module/msm/parameters/book4_avr
+journalctl -k -b -g 'Book4 (eDP|AVR)'
+python tools/power/refresh-test.py --target avr --run --pause-autobrightness
+python tools/power/refresh-test.py --target avr --run --pause-autobrightness --hold
+```
+
+The harness pauses the AC policy, requests per-monitor VRR on preferred
+120 Hz and restores fixed 60 Hz on exit. Entering and leaving this test
+can blink. **During** the hold, check for no flash on motion, idle and
+AC changes. In another terminal run the following to compare a still
+desktop and scrolling, then perform a short s2idle cycle and repeat.
+
+```sh
+cc -O2 tools/power/avr/rate.c -o /tmp/book4-rate $(pkg-config --cflags --libs libdrm)
+/tmp/book4-rate /dev/dri/card1
+bash tools/power/suspend-test.sh
+/tmp/book4-rate /dev/dri/card1
+journalctl -k -b -g 'Book4 (eDP|AVR)|drm|underflow|timeout|frame done|PM: suspend'
+journalctl -b -g book4-resume-check
+```
+
+Check for vrr_capable=1, VRR_ENABLED=1 and actual vblank cadence near
+48 Hz idle, approaching 120 Hz during motion. The helper waits for 48
+relative vblanks on eDP-1's active CRTC. A missing property reads -1.
+KMS flags or the nominal Hyprland mode alone cannot confirm modulation.
+Check for no repeated link enables on AC changes, no flicker, underruns,
+timeouts or failed resume checks. Return to battery and press Enter.
+Repeat the fixed 60 Hz comparison on the same boot to isolate 0001.
+Keep the daily policy until picture, suspend and watt tests pass.
+
+```sh
+bash tools/power/avr/test-uki.sh undo
+```
+
+Undo removes the manual entry and test UKI. Reboot normally to return
+to the stock module. Remove the test before upgrading the kernel.

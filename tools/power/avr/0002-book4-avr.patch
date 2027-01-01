@@ -1,0 +1,376 @@
+Subject: drm/msm: experiment with continuous AVR on the Book4 Edge 14
+
+Based on the DPU AVR implementation by scuggo (x1e-nixos ca7db70)
+and qBitnaut/omarchy-dragon-sl7 e56d2097d234 (GPL-2.0). Restrict MSA
+ignore to the SDC4189 on this board with its exact native timing. Check
+the DPCD write and readback. Program the wide-bus period at kickoff
+after DP bridge enable, clear on disable, and allow VRR_ENABLED changes
+without a modeset. No PSR or changes to the advertised fixed modes.
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+index 1f20695..3d9414f 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+@@ -2059,6 +2059,49 @@ static void dpu_encoder_prep_dsc(struct dpu_encoder_virt *dpu_enc,
+ 					 dsc, dsc_common_mode, initial_lines);
+ }
+ 
++/*
++ * Bridge enable (and hence link training) has completed by kickoff. Keep
++ * the native stream running across VRR_ENABLED changes. The INTF counts
++ * bus cycles, not lines or source pixels. Round down to stay above 48 Hz.
++ */
++static void dpu_encoder_update_avr(struct dpu_encoder_virt *enc, bool reset)
++{
++	struct drm_encoder *encoder = &enc->base;
++	struct msm_drm_private *priv = encoder->dev->dev_private;
++	struct dpu_encoder_phys *phys = enc->phys_encs[0];
++	struct dpu_hw_intf *intf;
++	const struct drm_display_mode *m;
++	unsigned long flags;
++	u32 lines, period = 0;
++	bool enable;
++
++	if (enc->disp_info.intf_type != INTF_DP || enc->num_phys_encs != 1 ||
++	    !phys || !phys->hw_intf || !phys->hw_intf->ops.set_avr)
++		return;
++
++	intf = phys->hw_intf;
++	m = &phys->cached_mode;
++	enable = encoder->crtc && encoder->crtc->state->vrr_enabled &&
++		 !drm_crtc_in_clone_mode(encoder->crtc->state) &&
++		 !enc->dsc && !phys->hw_cdm && m->clock == 655130 && m->htotal == 2980 &&
++		 m->vtotal == 1832 && phys->split_role == ENC_ROLE_SOLO &&
++		 msm_dp_book4_avr_ready(priv->kms->dp[enc->disp_info.h_tile_instance[0]]);
++	if (enable == phys->avr_active && !(reset && enable))
++		return;
++
++	if (enable) {
++		lines = div_u64((u64)m->clock * 1000, m->htotal * 48);
++		period = lines * (m->htotal >> dpu_encoder_is_widebus_enabled(encoder));
++	}
++
++	spin_lock_irqsave(phys->enc_spinlock, flags);
++	intf->ops.set_avr(intf, period);
++	phys->avr_active = enable;
++	spin_unlock_irqrestore(phys->enc_spinlock, flags);
++	phys->hw_ctl->ops.update_pending_flush_intf(phys->hw_ctl, intf->idx);
++	drm_info(encoder->dev, "Book4 AVR: enabled=%d period=%u\n", enable, period);
++}
++
+ /**
+  * dpu_encoder_prepare_for_kickoff - schedule double buffer flip of the ctl
+  *	path (i.e. ctl flush and start) at next appropriate time.
+@@ -2098,6 +2141,8 @@ void dpu_encoder_prepare_for_kickoff(struct drm_encoder *drm_enc)
+ 		}
+ 	}
+ 
++	dpu_encoder_update_avr(dpu_enc, needs_hw_reset);
++
+ 	if (dpu_enc->dsc)
+ 		dpu_encoder_prep_dsc(dpu_enc, dpu_enc->dsc);
+ }
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
+index 61b22d9..9722cc4 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
+@@ -159,6 +159,7 @@ enum dpu_intr_idx {
+  * @split_role:		Role to play in a split-panel configuration
+  * @intf_mode:		Interface mode
+  * @enc_spinlock:	Virtual-Encoder-Wide Spin Lock for IRQ purposes
++ * @avr_active: continuous adaptive refresh programmed on this INTF
+  * @enable_state:	Enable state tracking
+  * @vblank_refcount:	Reference count of vblank request
+  * @vsync_cnt:		Vsync count for the physical encoder
+@@ -189,6 +190,7 @@ struct dpu_encoder_phys {
+ 	enum dpu_enc_split_role split_role;
+ 	enum dpu_intf_mode intf_mode;
+ 	spinlock_t *enc_spinlock;
++	bool avr_active;
+ 	enum dpu_enc_enable_state enable_state;
+ 	int vblank_refcount;
+ 	atomic_t vsync_cnt;
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c
+index ba810f2..cb4e9d7 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c
+@@ -602,6 +602,10 @@ static void dpu_encoder_phys_vid_disable(struct dpu_encoder_phys *phys_enc)
+ 	}
+ 
+ 	spin_lock_irqsave(phys_enc->enc_spinlock, lock_flags);
++	if (phys_enc->avr_active) {
++		phys_enc->hw_intf->ops.set_avr(phys_enc->hw_intf, 0);
++		phys_enc->avr_active = false;
++	}
+ 	phys_enc->hw_intf->ops.enable_timing(phys_enc->hw_intf, 0);
+ 	if (dpu_encoder_phys_vid_is_master(phys_enc))
+ 		dpu_encoder_phys_inc_pending(phys_enc);
+@@ -666,6 +670,9 @@ static void dpu_encoder_phys_vid_handle_post_kickoff(
+ 		spin_unlock_irqrestore(phys_enc->enc_spinlock, lock_flags);
+ 		phys_enc->enable_state = DPU_ENC_ENABLED;
+ 	}
++
++	if (phys_enc->avr_active)
++		phys_enc->hw_intf->ops.trigger_avr(phys_enc->hw_intf);
+ }
+ 
+ static void dpu_encoder_phys_vid_irq_enable(struct dpu_encoder_phys *phys_enc)
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_intf.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_intf.c
+index ac82b69..93faeff 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_intf.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_intf.c
+@@ -601,6 +601,19 @@ static void dpu_hw_intf_program_intf_cmd_cfg(struct dpu_hw_intf *intf,
+ 	DPU_REG_WRITE(&intf->hw, INTF_CONFIG2, intf_cfg2);
+ }
+ 
++static void dpu_hw_intf_set_avr(struct dpu_hw_intf *intf, u32 period)
++{
++	if (period)
++		DPU_REG_WRITE(&intf->hw, INTF_AVR_VTOTAL, period);
++	DPU_REG_WRITE(&intf->hw, INTF_AVR_MODE, 0); /* continuous */
++	DPU_REG_WRITE(&intf->hw, INTF_AVR_CONTROL, period ? BIT(0) : 0);
++}
++
++static void dpu_hw_intf_trigger_avr(struct dpu_hw_intf *intf)
++{
++	DPU_REG_WRITE(&intf->hw, INTF_AVR_TRIGGER, BIT(0));
++}
++
+ /**
+  * dpu_hw_intf_init() - Initializes the INTF driver for the passed
+  * interface catalog entry.
+@@ -636,6 +649,12 @@ struct dpu_hw_intf *dpu_hw_intf_init(struct drm_device *dev,
+ 
+ 	c->mdss_ver = mdss_rev;
+ 
++	if (mdss_rev->core_major_ver == 9 && mdss_rev->core_minor_ver == 2 &&
++	    cfg->type == INTF_DP) {
++		c->ops.set_avr = dpu_hw_intf_set_avr;
++		c->ops.trigger_avr = dpu_hw_intf_trigger_avr;
++	}
++
+ 	c->ops.setup_timing_gen = dpu_hw_intf_setup_timing_engine;
+ 	c->ops.setup_prg_fetch  = dpu_hw_intf_setup_prg_fetch;
+ 	c->ops.get_status = dpu_hw_intf_get_status;
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_intf.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_intf.h
+index badd263..45d37e1 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_intf.h
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_intf.h
+@@ -60,6 +60,8 @@ struct dpu_hw_intf_cmd_mode_cfg {
+  * struct dpu_hw_intf_ops : Interface to the interface Hw driver functions
+  *  Assumption is these functions will be called after clocks are enabled
+  * @setup_timing_gen : programs the timing engine
++ * @set_avr: continuous adaptive refresh, zero period disables it
++ * @trigger_avr: end extended blanking after a frame kickoff
+  * @setup_prg_fetch  : enables/disables the programmable fetch logic
+  * @enable_timing: enable/disable timing engine
+  * @get_status: returns if timing engine is enabled or not
+@@ -82,6 +84,9 @@ struct dpu_hw_intf_ops {
+ 			const struct dpu_hw_intf_timing_params *p,
+ 			const struct msm_format *fmt);
+ 
++	void (*set_avr)(struct dpu_hw_intf *intf, u32 period);
++	void (*trigger_avr)(struct dpu_hw_intf *intf);
++
+ 	void (*setup_prg_fetch)(struct dpu_hw_intf *intf,
+ 			const struct dpu_hw_intf_prog_fetch *fetch);
+ 
+diff --git a/drivers/gpu/drm/msm/dp/dp_ctrl.c b/drivers/gpu/drm/msm/dp/dp_ctrl.c
+index 59070f3..4612f0f 100644
+--- a/drivers/gpu/drm/msm/dp/dp_ctrl.c
++++ b/drivers/gpu/drm/msm/dp/dp_ctrl.c
+@@ -1649,6 +1649,18 @@ static int msm_dp_ctrl_link_train_1_2(struct msm_dp_ctrl_private *ctrl,
+ 	return 0;
+ }
+ 
++static bool msm_dp_book4_native(const struct msm_dp_panel *panel)
++{
++	const struct drm_display_mode *m = &panel->msm_dp_mode.drm_mode;
++
++	return panel->avr_sink && !panel->video_test && !panel->msm_dp_mode.out_fmt_is_yuv_420 &&
++	       m->clock == 655130 && m->hdisplay == 2880 && m->htotal == 2980 &&
++	       m->hsync_start == 2912 && m->hsync_end == 2920 && !m->hskew &&
++	       m->vdisplay == 1800 && m->vtotal == 1832 && m->vscan <= 1 &&
++	       m->vsync_start == 1808 && m->vsync_end == 1816 &&
++	       m->flags == (DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NVSYNC);
++}
++
+ static int msm_dp_ctrl_link_train(struct msm_dp_ctrl_private *ctrl,
+ 			struct msm_dp_panel *panel,
+ 			int *training_step)
+@@ -1657,6 +1669,8 @@ static int msm_dp_ctrl_link_train(struct msm_dp_ctrl_private *ctrl,
+ 	int ret = 0;
+ 	const u8 *dpcd = panel->dpcd;
+ 	u8 encoding[] = { 0, DP_SET_ANSI_8B10B };
++	u8 value;
++	ssize_t written;
+ 	u8 assr;
+ 	struct msm_dp_link_info link_info = {0};
+ 
+@@ -1673,7 +1687,22 @@ static int msm_dp_ctrl_link_train(struct msm_dp_ctrl_private *ctrl,
+ 		encoding[0] |= DP_SPREAD_AMP_0_5;
+ 
+ 	/* config DOWNSPREAD_CTRL and MAIN_LINK_CHANNEL_CODING_SET */
+-	drm_dp_dpcd_write(ctrl->aux, DP_DOWNSPREAD_CTRL, encoding, 2);
++	panel->msa_ignore = false;
++	if (msm_dp_book4_native(panel))
++		encoding[0] |= DP_MSA_TIMING_PAR_IGNORE_EN;
++
++	written = drm_dp_dpcd_write(ctrl->aux, DP_DOWNSPREAD_CTRL, encoding, 2);
++	if (encoding[0] & DP_MSA_TIMING_PAR_IGNORE_EN) {
++		if (written == 2 &&
++		    drm_dp_dpcd_readb(ctrl->aux, DP_DOWNSPREAD_CTRL, &value) == 1 &&
++		    (value & DP_MSA_TIMING_PAR_IGNORE_EN)) {
++			panel->msa_ignore = true;
++		} else {
++			drm_warn(ctrl->drm_dev, "Book4 MSA ignore failed, falling back to fixed timing\n");
++			encoding[0] &= ~DP_MSA_TIMING_PAR_IGNORE_EN;
++			drm_dp_dpcd_write(ctrl->aux, DP_DOWNSPREAD_CTRL, encoding, 2);
++		}
++	}
+ 
+ 	if (drm_dp_alternate_scrambler_reset_cap(dpcd)) {
+ 		assr = DP_ALTERNATE_SCRAMBLER_RESET_ENABLE;
+@@ -1703,6 +1732,8 @@ static int msm_dp_ctrl_link_train(struct msm_dp_ctrl_private *ctrl,
+ 	}
+ 
+ end:
++	if (ret)
++		panel->msa_ignore = false;
+ 	msm_dp_write_link(ctrl, REG_DP_STATE_CTRL, 0);
+ 
+ 	return ret;
+diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
+index 91dd6d2..632900f 100644
+--- a/drivers/gpu/drm/msm/dp/dp_display.c
++++ b/drivers/gpu/drm/msm/dp/dp_display.c
+@@ -32,6 +32,10 @@ static bool psr_enabled = false;
+ module_param(psr_enabled, bool, 0);
+ MODULE_PARM_DESC(psr_enabled, "enable PSR for eDP and DP displays");
+ 
++static bool book4_avr;
++module_param(book4_avr, bool, 0444);
++MODULE_PARM_DESC(book4_avr, "Experimental SDC4189 eDP adaptive refresh (default off)");
++
+ #define HPD_STRING_SIZE 30
+ 
+ enum {
+@@ -270,6 +274,8 @@ static int msm_dp_display_process_hpd_high(struct msm_dp_display_private *dp)
+ 	u8 dpcd[DP_RECEIVER_CAP_SIZE];
+ 	const struct drm_edid *drm_edid = NULL;
+ 
++	dp->panel->avr_sink = false;
++	dp->panel->msa_ignore = false;
+ 	rc = drm_dp_read_dpcd_caps(dp->aux, dpcd);
+ 	if (rc)
+ 		goto end;
+@@ -300,6 +306,17 @@ static int msm_dp_display_process_hpd_high(struct msm_dp_display_private *dp)
+ 
+ 	dp->msm_dp_display.psr_supported = dp->panel->psr_cap.version && psr_enabled;
+ 
++	/*
++	 * The only advertised mode is native. Never infer support from
++	 * MSA_TIMING_PAR_IGNORED alone on a single-mode panel.
++	 */
++	dp->panel->avr_sink = book4_avr && !psr_enabled && dp->msm_dp_display.is_edp &&
++		connector->vrr_capable_property && drm_edid &&
++		drm_edid_get_panel_id(drm_edid) ==
++			drm_edid_encode_panel_id('S', 'D', 'C', 0x4189) &&
++		info->monitor_range.min_vfreq == 48 && info->monitor_range.max_vfreq == 120 &&
++		(dp->panel->dpcd[DP_DOWN_STREAM_PORT_COUNT] & DP_MSA_TIMING_PAR_IGNORED);
++
+ 	dp->audio_supported = info->has_audio;
+ 	msm_dp_panel_handle_sink_request(dp->panel, drm_edid);
+ 
+@@ -1346,6 +1363,17 @@ bool msm_dp_needs_periph_flush(const struct msm_dp *msm_dp_display,
+ 	return drm_mode_is_420_only(&msm_dp_display->connector->display_info, mode);
+ }
+ 
++bool msm_dp_book4_avr_ready(const struct msm_dp *display)
++{
++	const struct msm_dp_display_private *dp;
++
++	if (!display || !display->is_edp || !display->power_on || display->psr_supported)
++		return false;
++
++	dp = container_of_const(display, struct msm_dp_display_private, msm_dp_display);
++	return dp->panel->avr_sink && dp->panel->msa_ignore;
++}
++
+ bool msm_dp_wide_bus_available(const struct msm_dp *msm_dp_display)
+ {
+ 	struct msm_dp_display_private *dp;
+@@ -1400,6 +1428,10 @@ int msm_dp_modeset_init(struct msm_dp *msm_dp_display, struct drm_device *dev,
+ 
+ 	msm_dp_priv->panel->connector = msm_dp_display->connector;
+ 
++	if (book4_avr && !psr_enabled && msm_dp_display->is_edp &&
++	    of_machine_is_compatible("samsung,galaxy-book4-edge-14"))
++		return drm_connector_attach_vrr_capable_property(msm_dp_display->connector);
++
+ 	return 0;
+ }
+ 
+@@ -1425,6 +1457,10 @@ void msm_dp_display_atomic_pre_enable(struct msm_dp *msm_dp_display,
+ 			return;
+ 
+ 		/* The panel is prepared; read link limits before selecting bpp. */
++		dp->panel->avr_sink = false;
++		dp->panel->msa_ignore = false;
++		if (msm_dp_display->connector->vrr_capable_property)
++			drm_connector_set_vrr_capable_property(msm_dp_display->connector, false);
+ 		msm_dp_hpd_plug_handle(dp);
+ 	}
+ 
+@@ -1454,6 +1490,14 @@ void msm_dp_display_atomic_enable(struct msm_dp *msm_dp_display,
+ 	if (rc)
+ 		DRM_ERROR("DP display enable failed, rc=%d\n", rc);
+ 
++	if (msm_dp_display->connector->vrr_capable_property) {
++		bool ready = msm_dp_book4_avr_ready(msm_dp_display);
++
++		drm_connector_set_vrr_capable_property(msm_dp_display->connector, ready);
++		drm_info(dp->drm_dev, "Book4 eDP: AVR sink=%d MSA ignore=%d ready=%d\n",
++			 dp->panel->avr_sink, dp->panel->msa_ignore, ready);
++	}
++
+ 	rc = msm_dp_display_post_enable(msm_dp_display);
+ 	if (rc) {
+ 		DRM_ERROR("DP display post enable failed, rc=%d\n", rc);
+diff --git a/drivers/gpu/drm/msm/dp/dp_panel.h b/drivers/gpu/drm/msm/dp/dp_panel.h
+index 4519ac3..4388e39 100644
+--- a/drivers/gpu/drm/msm/dp/dp_panel.h
++++ b/drivers/gpu/drm/msm/dp/dp_panel.h
+@@ -36,6 +36,8 @@ struct msm_dp_panel {
+ 	struct drm_connector *connector;
+ 	struct msm_dp_display_mode msm_dp_mode;
+ 	struct msm_dp_panel_psr psr_cap;
++	bool avr_sink;
++	bool msa_ignore;
+ 	bool video_test;
+ 	bool vsc_sdp_supported;
+ 	u32 hw_revision;
+diff --git a/drivers/gpu/drm/msm/msm_drv.h b/drivers/gpu/drm/msm/msm_drv.h
+index eb4bbae..295751d 100644
+--- a/drivers/gpu/drm/msm/msm_drv.h
++++ b/drivers/gpu/drm/msm/msm_drv.h
+@@ -356,6 +356,7 @@ int msm_dp_modeset_init(struct msm_dp *dp_display, struct drm_device *dev,
+ void msm_dp_snapshot(struct msm_disp_state *disp_state, struct msm_dp *dp_display);
+ bool msm_dp_needs_periph_flush(const struct msm_dp *dp_display,
+ 			       const struct drm_display_mode *mode);
++bool msm_dp_book4_avr_ready(const struct msm_dp *display);
+ bool msm_dp_wide_bus_available(const struct msm_dp *dp_display);
+ 
+ #else
+@@ -384,6 +385,11 @@ static inline bool msm_dp_needs_periph_flush(const struct msm_dp *dp_display,
+ 	return false;
+ }
+ 
++static inline bool msm_dp_book4_avr_ready(const struct msm_dp *display)
++{
++	return false;
++}
++
+ static inline bool msm_dp_wide_bus_available(const struct msm_dp *dp_display)
+ {
+ 	return false;

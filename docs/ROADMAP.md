@@ -322,7 +322,8 @@ used for the 4.5 upgrade covers that need for now.
   Chromium YouTube AV1/H.264/HEVC/VP9, Vulkan VPP).
 - **Display dynamic refresh / PSR**: Step 1 done (30 Nov, `book4-refresh` 60 Hz
   on battery, `-1.27 W`); PSR1 Stage 1 link-standby tested & parked (2 Dec,
-  flickers at 120 Hz); full PSR1 / VRR / PSR2 open.
+  flickers at 120 Hz). [48 Hz baseline and opt-in AVR test](display-avr.md)
+  prepared 1 Jan. Verify power, actual cadence and s2idle before promotion.
 - **External monitor over USB-C** (AUX timeouts; Rafael has the same
   failure on the 16"; linux-omarchy has many DP/PHY fixes).
 - **Headset microphone** on the jack.
