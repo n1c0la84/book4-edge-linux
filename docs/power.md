@@ -1,5 +1,34 @@
 # Power: suspend drain
 
+## 4C (`vreg_l10b_1p8`) overnight sleep & standby wrap-up, 31 December–1 January
+
+Overnight battery sleep on `linux-book4 7.3.4-16` (`7.3.4-book4 #13`) booted
+via `test-standby-l10b-el2.efi` (**4C**: `regulator-always-on` dropped from
+`/soc@0/rsc@17500000/regulators-0/ldo10`, sole DT consumer `camera@36`
+`dovdd-supply`) with **4A** (`a200000`/`a600000`/`a800000.usb`
+`power/wakeup=disabled`), `2026-12-31T23:02:37` → `2027-01-01T11:16:01`,
+`bluetooth:on wlan:on`:
+
+| Run | Setup | Radios | Duration | Charge lost | Mean current | Mean power | @ `16.86 V` | CX / APSS |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| 17–18 Dec | Daily baseline (`7.3.4-book4`) | BT on, Wi-Fi on | 684 min | 548 mAh | 48.1 mA | 0.811 W | 0.811 W | 13 / 1 |
+| 21–22 Dec | 3 rails dropped (`7.3.4-11`) | BT on, Wi-Fi on | 617 min | 432 mAh | 42.0 mA | 0.708 W | 0.708 W | 12 / 1 |
+| 22–23 Dec | Option A (`7.3.4-12`, cam regs + `touchpad@40`) | BT on, Wi-Fi on | 633 min | 429 mAh | 40.7 mA | 0.678 W | 0.686 W | 12 / 1 |
+| 27 Dec PM | Option B (`VREG_WCN_3P3` off) | **BT off**, Wi-Fi on | 265 min | 170 mAh | 38.5 mA | 0.637 W | 0.649 W | 206 / 1 |
+| 27–28 Dec | Option B + Target C (`7.3.4-13`, `vreg_bob1`) | BT on, Wi-Fi on | 802 min | 544 mAh | 40.7 mA | 0.686 W | 0.686 W | 88 / 1 |
+| 28 Dec PM | + PS8830 retimers (`7.3.4-14`) | BT on, Wi-Fi on | 334 min | 109 mAh | 19.6 mA | 0.329 W | 0.330 W | 207 / 1 |
+| 28 Dec eve | + eUSB2 repeaters + 10-rail `vreg_off` | BT on, Wi-Fi on | 223 min | 53 mAh | 14.3 mA | 0.245 W | 0.240 W | 206 / 1 |
+| 28–29 Dec | + eUSB2 repeaters alone (`7.3.4-15`) | BT on, Wi-Fi on | 745 min | 197 mAh | 15.9 mA | 0.264 W | 0.267 W | 213 / 1 |
+| 29–30 Dec | + LPASS sleep PM + `ps883x` `xo_clk` (`7.3.4-16`) | BT on, Wi-Fi on | 1072 min | 285 mAh | 15.95 mA | 0.256 W | 0.269 W | 20 / 1 |
+| 30 Dec PM | + 4A + 4B (4 h afternoon) | BT on, Wi-Fi on | 230 min | 81 mAh | 21.13 mA | 0.324 W | 0.356 W | 6 / 1 |
+| 30–31 Dec | + 4A + 4B (overnight) | BT on, Wi-Fi on | 893 min | 257 mAh | 17.27 mA | 0.290 W | 0.291 W | 17 / 1 |
+| **31 Dec–1 Jan** | **+ 4A + 4C (`vreg_l10b_1p8`)** | **BT on, Wi-Fi on** | **733 min** | **197 mAh** | **16.13 mA** | **0.273 W** | **0.272 W** | **15 / 1** |
+
+- **`733 min` (`12 h 13 min`), `197 mAh` / `3.33 Wh`** (ended at `93%` / `16.53 V`, `2697 / 2900 mAh`; `16.90 V` implied; `0.272 W` normalized to `16.86 V`).
+- **`cxsd 100.0%`, `ddr 100.0%`, `aosd 0.0%`, `15` CX / `1` APSS** (~1.23 CX/hr), `1.187 s` resume, `book4-resume-check: ok` (`1c7a:05a1` present on `1-1`), `remoteproc0`/`1` both `attached`, **0 errors** (`HS-PHY not in L2` still logged on `a600000`/`a800000`).
+- **4C verification:** `standby-l10b-test.sh status` confirmed `vreg_l10b_1p8` `always-on ABSENT` and **`use=0`** alongside all 5 other camera rails, with `ov02c10` (`10-0036`) remaining `suspended` and `cam -l` clean.
+- **Verdict:** `+0.14 mA` (`+2.4 mW` normalized) vs `29–30 Dec` (`15.99 mA` / `0.269 W` @ `16.86 V`) — flat within noise (`< 5 mW`, clean DT hygiene, zero regressions). This closes out every Linux-controllable idle DT `always-on` rail, camera hog, retimer, eUSB2 repeater, XO clock, mic-bias, LPASS clock, and unused RPMh rail on Book4 Edge 14" (**`0.811 W → 0.26–0.27 W`**, **`−66.5%` / `−540 mW`**, ~7.5–7.9 days standby with radios ON). Remaining `~0.15 W` over Windows (`~0.11 W`) is deep platform/firmware (`aosd=0%` + `dwc3-qcom`/`pcie` L2).
+
 ## 4A + 4B overnight sleep (USB-C wakeup + 10-rail `vreg_off` ruled out), 30–31 December
 
 Full overnight battery sleep on daily **`linux-book4 7.3.4-16`** (`7.3.4-book4 #13`)
