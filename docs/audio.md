@@ -375,3 +375,33 @@ The fixture verified the UKI sections and embedded payloads. ARM64 QEMU
 exercised the bind script with stock files, an invalid checksum and a
 failed final mount. The mapping analyzer was exercised with synthetic
 samples. Live boot, playback, VI, suspend and the second pair remain open.
+
+### Live left-pair result & dual-bus split (1 January 2027)
+
+On the first **Book4 VI test** boot (`9187d065023f`, `7.3.4-19` EL2, AVR active
+at `period=6824200`), all 6 modules and the topology mounted cleanly and
+`MultiMedia8` (`WSA_CODEC_DMA_TX_0`) captured the **left pair** at 48 kHz with
+zero steady clipping (`rails=0`, zero SoundWire/ASoC/q6apm errors):
+
+- **`word0` (`SpkrLeft` woofer, `swr0` addr 2):** `L-low` 310 Hz `3.6/0.2` V,
+  `3.4/0.3` I; `L-high` 3310 Hz `4.2/0.3` V, `3.7/0.3` I; right `0.1–0.2`.
+- **`word1` (`TweeterLeft` tweeter, `swr0` addr 1):** `L-high` 3310 Hz
+  `3.7/0.2` V, `3.4/0.2` I; `L-low` and right `0.1–0.2`.
+
+*(Two local pre-flight issues were cleared: stale `WSA_SPKR_VI_{1,2}` `true`
+entries restored from `/var/lib/alsa/asound.state`, and a multi-value
+`'off,off'` check on `MultiMedia8 Mixer WSA_CODEC_DMA_TX_0` in
+`~/book4-vi-map.py`.)*
+
+Extended `book4/7.3-spk` to `26cbe39b98a6` (two commits on top of
+`9187d065023f`): `x1e80100_be_hw_params_fixup()` now lets both
+`WSA_CODEC_DMA_TX_0` and `WSA_CODEC_DMA_TX_1` run at 8/24/48 kHz, and the 14"
+DTS splits the 10-codec link into two 5-codec links — `vi-feedback-dai-link`
+(`WSA_CODEC_DMA_TX_0`, left pair on `swr0`/`lpass_wsamacro`) and
+`vi-feedback-right-dai-link` (`WSA_CODEC_DMA_TX_1`, right pair on
+`swr3`/`lpass_wsa2macro`). [build.sh](../tools/audio/vi/build.sh) and
+[check-dtb.py](../tools/audio/vi/check-dtb.py) verified all six modules and
+both links byte-for-byte against the daily EL2 DTB. Private topology adds
+`MultiMedia9` (`LPAIF_INTF_TYPE_WSA2` `CODEC_INTF_IDX_TX0`, `S32_LE` 2 ch)
+alongside `MultiMedia8`, and `~/book4-vi-map.py` supports `--bus left|right|both`.
+Hardware test of the dual-bus boot (48 kHz and 24 kHz) is next.

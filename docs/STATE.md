@@ -7,7 +7,11 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
-**1 January 2027 — [VI capture test built for EL2 7.3.4-19](audio.md#vi-test-build-on-73). Hardware verification pending.**
+**1 January 2027 — [VI capture left pair verified live; dual-bus TX0/TX1 split staged](audio.md#live-left-pair-result--dual-bus-split-1-january-2027).**
+- **Verified live (`9187d065023f`, EL2 `7.3.4-19`, AVR active):** `MultiMedia8` (`WSA_CODEC_DMA_TX_0`) captured the **left pair** at 48 kHz with `rails=0` and zero SoundWire/ASoC/q6apm errors: `word0` = `SpkrLeft` (`3.6/0.2` V, `3.4/0.3` I at 310 Hz; `4.2/0.3` V, `3.7/0.3` I at 3310 Hz), `word1` = `TweeterLeft` (`3.7/0.2` V, `3.4/0.2` I at 3310 Hz only). Cleared stale `WSA_SPKR_VI_{1,2}` `true` from `asound.state` and fixed multi-value `'off,off'` check in `~/book4-vi-map.py`.
+- **Staged dual-bus split (`book4/7.3-spk` `26cbe39b98a6`):** `x1e80100.c` lets `WSA_CODEC_DMA_TX_1` run at 8/24/48 kHz; 14" DTS splits VI into `vi-feedback-dai-link` (`WSA_CODEC_DMA_TX_0`, left/`swr0`/`lpass_wsamacro`) and `vi-feedback-right-dai-link` (`WSA_CODEC_DMA_TX_1`, right/`swr3`/`lpass_wsa2macro`). Verified offline via `tools/audio/vi/build.sh` (6 modules + `check-dtb.py` both links) and `alsatplg` (private `MultiMedia8` + `MultiMedia9` topology). Updated `~/book4-vi.sh` and `~/book4-vi-map.py --bus left|right|both`. Hardware test of dual-bus 48 kHz & 24 kHz pending.
+
+**1 January 2027 — [VI capture test built for EL2 7.3.4-19](audio.md#vi-test-build-on-73).**
 - Separate worktree `~/src/linux-book4-spk`, branch `book4/7.3-spk`, tip `9187d065023f` on `9698be7ef89c`. Built six modules against the installed headers and checked the complete EL2 DTB delta. Daily kernel, gain handling, UFS holds, boot entries and installed files unchanged.
 - Private helpers `~/book4-vi.sh` (manual Limine test, check/setup/status/undo) and `~/book4-vi-map.py` (quiet left/right tags, local recordings under `~/src/qcaudio-re/vi-capture/`). The private test topology stays local. Fixture UKI checks passed. ARM64 QEMU verified the seven file mounts, checksum rejection and rollback. No installation, reboot or speaker test yet.
 - Next run `bash ~/book4-vi.sh setup` as the desktop user, select **Book4 VI test** manually, then check status and identify the two TX0 words at 48 kHz before trying 24 kHz. Return to daily before package changes. No automatic protection.

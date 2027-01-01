@@ -14,7 +14,7 @@ for pkg in linux-book4 linux-book4-headers; do
     [[ $(pacman -Q "$pkg") == "$pkg 7.3.4-19" ]] || { echo "wrong $pkg version" >&2; exit 1; }
 done
 grep -Fq "$(uname -v)" "$mod/build/include/generated/utsversion.h"
-[[ $(git -C "$src" rev-parse HEAD) == 9187d065023f015b8a21951148e0953555ad8b1b ]] ||
+[[ $(git -C "$src" rev-parse HEAD) == 26cbe39b98a6150537170585a2261ad4475704ca ]] ||
     { echo "expected reviewed book4/7.3-spk snapshot" >&2; exit 1; }
 git -C "$src" diff --quiet HEAD --
 mkdir "$out"

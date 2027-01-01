@@ -33,9 +33,11 @@ def check(stock, test, expected):
 
     if get(stock, "/soc@0/gpu@3d00000/zap-shader", "status") != "disabled":
         sys.exit("Expected the EL2 overlay")
-    playback, capture = [], []
+    playback = []
+    capture = {}
     for side, bus, macro in (("left", "swr0", "lpass_wsamacro"),
                              ("right", "swr3", "lpass_wsa2macro")):
+        capture[side] = []
         for amp, address, ports in (("spkr", 2, [1, 2, 3, 10]),
                                     ("tweeter", 1, [4, 5, 6, 11])):
             label = f"{side}_{amp}"
@@ -44,22 +46,26 @@ def check(stock, test, expected):
             put(node(label), "#sound-dai-cells", 1)
             put(node(label), "qcom,port-mapping", *ports)
             playback.extend([handle(label), 0])
-            capture.extend([handle(label), 1])
+            capture[side].extend([handle(label), 1])
         playback.extend([handle(bus), 0, handle(macro), 0])
-        capture.extend([handle(bus), 9, handle(bus), 10, handle(macro), 2])
+        capture[side].extend([handle(bus), 9, handle(bus), 10, handle(macro), 2])
 
     put("/sound/wsa-dai-link/codec", "sound-dai", *playback)
-    link = "/sound/vi-feedback-dai-link"
-    subprocess.run(["fdtput", "-c", expected, link], check=True)
-    put(link, "link-name", "CODEC_DMA-LPAIF_WSA-TX-0", kind="s")
-    for child, dais in (("cpu", [handle("q6apmbedai"), 106]), ("codec", capture),
-                        ("platform", [handle("q6apm")])):
-        path = f"{link}/{child}"
-        subprocess.run(["fdtput", "-c", expected, path], check=True)
-        put(path, "sound-dai", *dais)
+    for link, name, cpu_dai, side in (
+        ("/sound/vi-feedback-dai-link", "CODEC_DMA-LPAIF_WSA-TX-0", 106, "left"),
+        ("/sound/vi-feedback-right-dai-link", "CODEC_DMA-LPAIF_WSA-TX-1", 108, "right"),
+    ):
+        subprocess.run(["fdtput", "-c", expected, link], check=True)
+        put(link, "link-name", name, kind="s")
+        for child, dais in (("cpu", [handle("q6apmbedai"), cpu_dai]),
+                            ("codec", capture[side]),
+                            ("platform", [handle("q6apm")])):
+            path = f"{link}/{child}"
+            subprocess.run(["fdtput", "-c", expected, path], check=True)
+            put(path, "sound-dai", *dais)
     if canonical(expected) != canonical(test):
         sys.exit("VI EL2 DTB differs from the permitted audio changes")
-    print("Verified both buses, four VI ports, playback order and all non-audio EL2 nodes")
+    print("Verified both buses (TX0 left, TX1 right), four VI ports, playback order and all non-audio EL2 nodes")
 
 
 if __name__ == "__main__":
