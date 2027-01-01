@@ -7,6 +7,11 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**1 January 2027 — [Speaker VI port review](audio.md#vi-port-review-1-january-2027) and upstream checks.**
+- Daily EL2 `7.3.4-19` unchanged. The old VI link already listed both buses. Verify which pair supplied the two captured words before extending capture. The 7.3 DTS routes WSA/swr0 left and WSA2/swr3 right. Ten of twelve patches through `c23b7c21cc4f` applied to scratch copies. The board DTS and S32_LE change need adaptation. No build or hardware test.
+- The [v6 series](https://patchew.org/linux/20261216080323.19893-1-srinivas.kandagatla%40oss.qualcomm.com/) covers WSA883x and keeps VI inside the DSP. Its capture DAI is absent from 7.4, the 7.5 merge window snapshot, next-20261229 and the sound trees checked. Keep raw capture experiments separate.
+- [FastRPC #461](https://github.com/qualcomm/fastrpc/issues/461) and [AVR #7470](https://github.com/omacom/omarchy-pkgs/issues/7470) open with zero comments. [PTN3222 #7216](https://github.com/omacom/omarchy-pkgs/pull/7216#issuecomment-8251458770) and [ps883x #7217](https://github.com/omacom/omarchy-pkgs/pull/7217#issuecomment-8251632800) open and no longer mergeable. No maintainer ping. Wait before rebasing. Daily USB 3 / DP tests would help triage, but packaged-build verification remains outstanding.
+
 **1 January 2027 — [Continuous DPU 9.2 AVR verified & promoted to daily `linux-book4 7.3.4-19` + `book4-edge`](display-avr.md#verified-avr-results-1-january-2027).**
 - **Verified live on `Book4 AVR test` (EL2, `7.3.4-18` base, zero flicker):** `60 → AVR → 60` A/B/A (`262/2047` brightness) measured `4.094 / 3.959 / 4.164 W` (**`−0.170 W` vs mean 60 Hz**, `+0.070 W` drift; ~`1.44 W` total vs 120 Hz); `--hold` confirmed `49.19 Hz` idle → `75.97 Hz` motion → `49.05 Hz` idle (`vrr_capable=1 VRR_ENABLED=1`), zero-blink 65 W AC plug/unplug, and clean `s2idle` resume (`1.182 s`, `Book4 AVR: enabled=1 period=6824200` re-armed, `book4-resume-check: ok`, 0 DRM/GMU errors).
 - **Fixed `tools/power/refresh-test.py` teardown** (`b6f07b0`, passes `vrr = 0` when leaving AVR).

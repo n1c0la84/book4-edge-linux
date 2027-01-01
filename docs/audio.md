@@ -254,7 +254,8 @@ crossover. It must stay at 100 %
 
 **VI feedback** (kernel branch `book4/7.2-sleep-spk` in
 n1c0la84/linux-book4-edge, test boot "el2-spk"; not in the daily kernel).
-The WSA883x voltage/current sense works on the right pair: each 32-bit word
+The WSA883x voltage/current sense worked on one pair (then labelled right).
+Each 32-bit word
 is V (low 16 bits) and I (high 16 bits) of one speaker, word 0 the woofer,
 word 1 the tweeter. It needed a WSA883x "VI Capture" DAI and source port, a
 VI capture link and topology on `WSA_CODEC_DMA_TX_0`, the amplifiers' banked
@@ -267,9 +268,8 @@ crossover carries two silent pilot tones (18 Hz to the woofers, 19.5 kHz to
 the tweeters, amplitude 0 unless a monitor turns them on): the coil
 resistance at a fixed pilot frequency, and so the coil temperature, can be
 read independently of the music, as Windows' protection does with its pilot.
-The monitor tools are private, next to the reverse-engineering notes. The
-left pair (WSA2) is not captured yet; nothing protects the speakers
-automatically.
+The monitor tools are private, next to the reverse-engineering notes.
+Only one pair was measured. Automatic VI protection remains untested.
 
 Pitfalls: the woofer's voltage sense compresses softly at high output at PA
 Volume 3 (-5.7 %, a different state per gain setting), so a resistance read
@@ -290,3 +290,37 @@ Testing a profile without installing it:
     systemctl --user set-environment ALSA_CONFIG_UCM2=/path/to/ucm2-copy
     systemctl --user restart wireplumber pipewire pipewire-pulse
     # WIREPLUMBER_DEBUG=spa.alsa:4 shows why a profile is rejected
+
+## VI port review (1 January 2027)
+
+The [7.3 board DTS](https://github.com/n1c0la84/linux-book4-edge/blob/9698be7ef89c/arch/arm64/boot/dts/qcom/x1e80100-samsung-galaxy-book4-edge-14.dts#L561-L605)
+routes **WSA/swr0 left** and **WSA2/swr3 right**, address 2 woofer and
+1 tweeter on each. The old `30b37159e937` link already put both macros and
+all four VI DAIs on `WSA_CODEC_DMA_TX_0`, with the old tweeter labels.
+Playback routing alone cannot identify the physical source of a DMA word.
+On a test boot, correlate low-level signals from one amp at a time with
+each word, then trace the macro enables, DSP channel map and PCM width
+through the topology. Keep the existing gain cap, crossover and limiter.
+Leave DRE untouched and pilot amplitudes at zero by default.
+
+On scratch copies of `9698be7ef89c`, ten patches in `93232a18c79c^..c23b7c21cc4f`
+applied in order with the two failures skipped. Rework the board DTS
+(`30b37159e937`) against the corrected names and adapt `fb24774fc212` to
+the current q6apm capture flags. Exclude all later DRE and gain tests.
+The undocumented SWR_CONTROL change (`40d3530116f9`) was never isolated
+from the bank divider fix. Test the divider without it first.
+
+The [16 December v6 series](https://patchew.org/linux/20261216080323.19893-1-srinivas.kandagatla%40oss.qualcomm.com/)
+uses a bidirectional playback link and an SP/SP_VI topology. The DSP
+consumes VI internally. [Patch 08](https://lore.kernel.org/linux-sound/20261216080323.19893-9-srinivas.kandagatla@oss.qualcomm.com/)
+already covers WSA883x source ports, capture DAI and bank divider.
+Compare the local ADC settings, macro path init and 24 kHz raw capture
+separately before proposing any changes.
+
+The WSA883x capture DAI was absent in [v7.4](https://github.com/torvalds/linux/blob/v7.4/sound/soc/codecs/wsa883x.c),
+[mainline during the 7.5 merge window](https://github.com/torvalds/linux/blob/4282ca8931bb8199f569bb2bb46752b22b6b31f4/sound/soc/codecs/wsa883x.c),
+[next-20261229](https://github.com/kernelorg-mirror/linux_kernel_git_next_linux-next/blob/next-20261229/sound/soc/codecs/wsa883x.c),
+ASoC for-7.5/for-next and sound for-next. Mainline already has the
+[offset2 guard](https://github.com/torvalds/linux/commit/03f82dc5f17577990139a14af7de0e99ad6cb321)
+and a default channel map limit of 12, enough for the old ten-codec
+link. Daily 7.3 still has a limit of eight and lacks the guard.

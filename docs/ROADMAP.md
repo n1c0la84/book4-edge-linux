@@ -334,9 +334,10 @@ used for the 4.5 upgrade covers that need for now.
   clean-boot pass verified on `7.3.4-6` (`2 Dec`, `136.91 / 46.62 tok/s`,
   `qualcomm/fastrpc#377`). **Remaining bug:** Qualcomm CDSP firmware
   `sleep_statsi.c:537` crash on wake after long idle.
-- **Speaker VI feedback**: right pair worked on `book4/7.2-sleep-spk`; waiting
-  on Ravi's `00/23` series (likely Linux 7.4–7.5) before upstreaming our
-  `wsa883x` half on top of it, or port the ~8 commits onto `book4/7.3`.
+- **[Speaker VI feedback](audio.md#vi-port-review-1-january-2027)**. Recheck
+  the two measured words against individual amps on a separate 7.3 test
+  branch, then trace both buses through the DSP topology. Track v6 for
+  DSP protection separately from raw PCM capture.
 - **Hibernation**: `Stewings` proved hibernation works on `7.3` at EL1
   (`jglathe#102`: Omarchy `2280–2298` + `a6xx` zap-shader reload fix); low
   priority / untested on Book4 EL2.
