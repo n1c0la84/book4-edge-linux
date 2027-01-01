@@ -334,10 +334,12 @@ used for the 4.5 upgrade covers that need for now.
   clean-boot pass verified on `7.3.4-6` (`2 Dec`, `136.91 / 46.62 tok/s`,
   `qualcomm/fastrpc#377`). **Remaining bug:** Qualcomm CDSP firmware
   `sleep_statsi.c:537` crash on wake after long idle.
-- **[Speaker VI feedback](audio.md#vi-test-build-on-73)**. The separate
-  7.3 VI build is ready for its first manual boot. Map the two words to
-  individual amps, then trace both buses through the DSP topology. Track v6 for
-  DSP protection separately from raw PCM capture.
+- **[Speaker VI feedback](audio.md#live-dual-bus-4-speaker-result-1-january-2027)**.
+  Dual-bus capture (`book4/7.3-spk` `26cbe39b98a6`) **verified live (1 Jan)**
+  across all 4 speakers simultaneously at 48 kHz and 24 kHz (`WSA`/`TX_0`/
+  `MultiMedia8` Left, `WSA2`/`TX_1`/`MultiMedia9` Right, `rails=0`, zero
+  errors). Track v6 for DSP protection separately from raw PCM capture;
+  suspend check / promotion to daily `7.3.4-20` or R0/T0 thermal calibration next.
 - **Hibernation**: `Stewings` proved hibernation works on `7.3` at EL1
   (`jglathe#102`: Omarchy `2280–2298` + `a6xx` zap-shader reload fix); low
   priority / untested on Book4 EL2.

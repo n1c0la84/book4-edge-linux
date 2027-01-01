@@ -404,4 +404,27 @@ DTS splits the 10-codec link into two 5-codec links — `vi-feedback-dai-link`
 both links byte-for-byte against the daily EL2 DTB. Private topology adds
 `MultiMedia9` (`LPAIF_INTF_TYPE_WSA2` `CODEC_INTF_IDX_TX0`, `S32_LE` 2 ch)
 alongside `MultiMedia8`, and `~/book4-vi-map.py` supports `--bus left|right|both`.
-Hardware test of the dual-bus boot (48 kHz and 24 kHz) is next.
+Hardware test of the dual-bus boot (48 kHz and 24 kHz) passed!
+
+### Live dual-bus 4-speaker result (1 January 2027)
+
+On the dual-bus **Book4 VI test** boot (`26cbe39b98a6`, EL2 `7.3.4-19`, AVR
+active at `period=6824200`), all 6 modules and the dual-bus topology mounted
+cleanly, both `MultiMedia8` (`00-07`) and `MultiMedia9` (`00-08`) captured
+**simultaneously** with `rails=0` across all 8 V/I lanes and zero
+SoundWire/ASoC/q6apm errors in `dmesg`. Earlier single-bus Left 24 kHz also
+passed with `start=0, rails=0`.
+
+| Bus / PCM | Rate | `word0` (woofer) | `word1` (tweeter) |
+|---|---|---|---|
+| **Left** (`WSA` / `swr0` / `TX_0` / `MultiMedia8`) | 48 kHz | `L-low` `5.27` (308 Hz), `L-high` `5.40` (3311 Hz) | `L-high` `4.75` (3311 Hz) only |
+| **Right** (`WSA2` / `swr3` / `TX_1` / `MultiMedia9`) | 48 kHz | `R-low` `5.52` (428 Hz), `R-high` `5.46` (4203 Hz) | `R-high` `5.23` (4203 Hz) only |
+| **Left** (`WSA` / `swr0` / `TX_0` / `MultiMedia8`) | 24 kHz | `L-low` `5.26–5.34` (306–307 Hz), `L-high` `5.24–5.34` (3311–3319 Hz) | `L-high` `4.66–4.77` (3311–3319 Hz) only |
+| **Right** (`WSA2` / `swr3` / `TX_1` / `MultiMedia9`) | 24 kHz | `R-low` `5.42–5.57` (427–429 Hz), `R-high` `5.44` (4198–4200 Hz) | `R-high` `5.23–5.25` (4198–4200 Hz) only |
+
+*(During startup, PipeWire's adaptive rate-matching DLL shifted `R-high` `4190 Hz`
+to `4197–4203 Hz`, outside the fixed 5 Hz Goertzel bin in `~/book4-vi-map.py`.
+Widening `level()` to scan a ±0.8% band passed both Left and Right across all
+four speakers at both 48 kHz and 24 kHz. The raw 48/24 kHz band check also
+showed `1.2–3.0` low-freq leakage on idle channels from the positive DC offset
+in `level()` without mean subtraction.)*
