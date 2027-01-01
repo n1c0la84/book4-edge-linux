@@ -103,16 +103,36 @@ bash tools/power/avr/test-uki.sh check
 bash tools/power/avr/test-uki.sh setup
 ```
 
-The check uses a synthetic initramfs. Setup requires matching 7.3.4-16
-or -17 packages and a daily EL2 UKI containing uncompressed msm.ko.
-It appends a module archive to a **copy** of the initramfs, verifies
-the payload and checks the manual Limine entry after regeneration. No rootfs module or default
-entry changes. The test module and UKI are unsigned. The module may
+The first installer expected an uncompressed msm.ko inside the initramfs.
+On this laptop `/etc/mkinitcpio.conf.d/book4.conf` omits kms, and
+`/etc/initcpio/install/samsung-galaxy-book4-edge-14` explicitly blacklists
+msm in the initramfs. The driver loads after switch-root. A setup failure
+at the old check needs no cleanup. Rerun setup directly.
+
+The check now builds a small systemd initramfs with the real Book4 hook.
+Setup requires matching 7.3.4-16 or -17 packages and uses a copy of the
+daily EL2 UKI's kernel, DTB, initramfs and command line. The appended
+archive contains a test module outside the normal module tree and a
+drop-in for initrd-switch-root.service. Just before switching root it
+checks that msm is unloaded and the installed module matches its build-time
+checksum. A file bind mount then makes the patched module visible to kmod
+for this boot only. No depmod, disk module replacement or early KMS.
+If the check or mount fails, switch-root continues with the stock file.
+The helper checks the generated Limine entry and daily default.
+
+On 1 January an ARM64 QEMU boot with a temporary root disk confirmed the
+test module was visible after switch-root. A forced checksum mismatch
+kept the stock module visible. That tests the mount, not the physical
+GPU or display.
+
+The test module and UKI are unsigned. The module may
 taint the kernel. Save work before booting **Book4 AVR test** once.
 If the panel blanks, reboot to the normal entry. Do not unload live msm.
 
 ```sh
-cat /sys/module/msm/parameters/book4_avr
+journalctl -b -g 'Book4 AVR:'
+findmnt --mountpoint "/usr/lib/modules/$(uname -r)/kernel/drivers/gpu/drm/msm/msm.ko"
+cat /sys/module/msm/parameters/book4_avr  # expect Y before running the harness
 journalctl -k -b -g 'Book4 (eDP|AVR)'
 python tools/power/refresh-test.py --target avr --run --pause-autobrightness
 python tools/power/refresh-test.py --target avr --run --pause-autobrightness --hold
@@ -146,5 +166,6 @@ Keep the daily policy until picture, suspend and watt tests pass.
 bash tools/power/avr/test-uki.sh undo
 ```
 
-Undo removes the manual entry and test UKI. Reboot normally to return
-to the stock module. Remove the test before upgrading the kernel.
+Undo removes the manual entry and test UKI. The active mount and driver
+last until reboot. **Reboot normally before any package or kernel update**
+so the installed module is visible again.

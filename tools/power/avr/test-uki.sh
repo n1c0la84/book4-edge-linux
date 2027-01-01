@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # Run as the desktop user. Default "check" builds an isolated module and a
-# throwaway UKI with a synthetic initramfs. Only setup/undo touch /boot.
+# throwaway UKI with the Book4 late-loading msm layout. Only setup/undo touch /boot.
 set -euo pipefail
 umask 077
 here=$(cd "$(dirname "$0")" && pwd)
@@ -97,17 +97,13 @@ else
     cp "/usr/lib/modules/$rel/vmlinuz" linux
     cp "$src/arch/arm64/boot/dts/qcom/x1e80100-samsung-galaxy-book4-edge-14.dtb" dtb
     cmdline=fixture
-    (cd / && printf '%s\n' "$module" | cpio -o --quiet -H newc) | zstd -q > initrd
+    # Exercise the actual systemd switch-root unit and the Book4 blacklist.
+    printf '%s\n' 'MODULES=(ufs_qcom ufshcd_pltfrm phy_qcom_qmp_ufs)' 'HOOKS=(base systemd samsung-galaxy-book4-edge-14)' \
+        'COMPRESSION="zstd"' > "$work/fixture.conf"
+    mkinitcpio --nopost -c "$work/fixture.conf" -k "$rel" -g "$work/initrd"
 fi
 
-# Override just the module already in the initramfs. Linux unpacks concatenated
-# archives in order. Never change modules.dep or any module on the rootfs.
-lsinitcpio --cpio -l initrd > listing
-sed -i 's|^\./||' listing
-[[ $(grep -Fxc "$module" listing) == 1 && $(grep -Ec '/msm\.ko(\..*)?$' listing) == 1 ]] ||
-    fail "expected exactly one uncompressed $module in initramfs"
-install -Dm644 "$ko" "overlay/$module"
-(cd overlay && printf '%s\n' "$module" | cpio --quiet -o -H newc -R 0:0) > overlay.cpio
+bash "$here/overlay.sh" "$module" "$ko"
 truncate -s %4 initrd
 offset=$(stat -c %s initrd)
 cat overlay.cpio >> initrd
@@ -115,7 +111,9 @@ ukify build --linux linux --initrd initrd --devicetree dtb --cmdline "$cmdline m
     --stub "$stub" --uname "$rel" --output test.efi >/dev/null
 objcopy -O binary --only-section=.initrd test.efi verify
 cmp initrd verify
-tail -c "+$((offset + 1))" verify | bsdtar -xOf - "$module" | cmp "$ko" -
+tail -c "+$((offset + 1))" verify > verify.cpio
+cmp verify.cpio overlay.cpio
+bsdtar -xOf verify.cpio book4-avr/msm.ko | cmp "$ko" -
 echo "Verified test UKI and embedded msm.ko"
 if [[ $action == check ]]; then
     echo "Fixture only, nothing installed."

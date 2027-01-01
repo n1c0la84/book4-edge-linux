@@ -7,6 +7,10 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**1 January 2027 — [AVR installer corrected for late msm loading](display-avr.md#test-order).**
+- Setup stopped before writing the ESP because the Book4 initramfs omits kms and blacklists msm. Replaced the early-module assumption with a test-only bind mount at switch-root, guarded by a stock module checksum. The installed module and depmod indexes stay intact. Reboot normally before package updates.
+- Verified a throwaway UKI and ARM64 QEMU switch-root with the test module, plus fallback on checksum mismatch. No hardware AVR boot yet. Rerun `bash tools/power/avr/test-uki.sh setup` as the desktop user without undo.
+
 **1 January 2027 — [SDC4189 fixed 48 Hz saves ~140 mW vs 60 Hz](display-avr.md#fixed-rate-baseline).**
 - Owner's 60/48/60 run on 7.3.4-book4 #13 (-16) at 339/2047 brightness measured 4.050 / 3.910 / 4.049 W. Vblank reached 47.84 and 47.75 Hz at vtotal 4580, then returned to 59.92 Hz. Fixed modes only (VRR_ENABLED=0). No kernel warnings during the run. Both services restarted. Visual stability unconfirmed.
 - The AVR helper now checks Limine's generated menu on setup and undo. Next, if the 48 Hz picture was stable, boot the manual AVR entry to check idle/motion cadence, AC transitions, power and s2idle.
