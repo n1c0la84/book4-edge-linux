@@ -428,3 +428,28 @@ Widening `level()` to scan a ±0.8% band passed both Left and Right across all
 four speakers at both 48 kHz and 24 kHz. The raw 48/24 kHz band check also
 showed `1.2–3.0` low-freq leakage on idle channels from the positive DC offset
 in `level()` without mean subtraction.)*
+
+### 4-speaker impedance sweep, `s2idle` check & promotion to `7.3.4-20` (1 January 2027)
+
+- **Simultaneous 24 kHz impedance sweep (`100 Hz–10 kHz`, `-18 dBFS`, `rails=0`, `38–49 dB` SNR):**
+  - **Woofers** match within ~1% across the band: `SpkrLeft` LF `Re(V/I)`
+    `1.053`, `SpkrRight` `1.042` (`L/R = 1.011`), both hitting mechanical
+    resonance at `620 Hz` (`|V/I| = 1.489` / `1.477`, phase crossing `0°` near
+    `1.3 kHz`, rising inductive to `+19.5°` / `+19.0°` at `10 kHz`).
+  - **Tweeters** match within `0.1%`: passband `Re(V/I)` (`2.2–4 kHz`)
+    `TweeterLeft` `0.961`, `TweeterRight` `0.960` (`L/R = 1.001`), showing
+    capacitive phase below `7.5 kHz` (`−76° @ 620 Hz → −50° @ 1.3 kHz → −2° @
+    7.5 kHz → +5.0° @ 10 kHz`) from a series DC-blocking capacitor.
+- **`s2idle` & post-resume VI capture:** `suspend-test.sh` collapsed cleanly
+  (`cxsd=1`, `ddr=1`, `apss=1`, `1.186 s` resume, AVR re-armed, `icc_hold`
+  raised/released, `book4-resume-check` clean, zero SoundWire/ASoC errors).
+  A subsequent dual-bus 24 kHz capture passed all 4 speakers with `rails=0`
+  and zero kernel audio/SoundWire errors.
+- **Promoted to daily (`linux-book4 7.3.4-20`, `book4/7.3` `e0ed2463e9f1`):**
+  Cherry-picked the 9 clean VI commits onto `book4/7.3` (dropping the
+  now-unneeded `>8`-codec `common.c` patch since both links have 5 codecs; zero
+  DRE/gain changes). Moved `X1E80100-GalaxyBook4Edge-tplg.bin` ownership from
+  `book4-edge-firmware` (`2027.01.01-1`) to `book4-edge`, compiling
+  `userspace/audio/topology/X1E80100-GalaxyBook4Edge.conf` (BSD-3-Clause) with
+  `alsatplg` at package build time so daily `MultiMedia8` + `MultiMedia9` VI
+  capture works out of the box.

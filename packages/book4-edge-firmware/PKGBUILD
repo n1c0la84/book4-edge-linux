@@ -19,9 +19,9 @@
 # CDSP.HT.2.9.c1-00078-HAMOA-1) go to /usr/share/book4/sensors/ and
 # /usr/share/qcom/x1e80100/dsp/cdsp/ (docs/sensors.md; book4-sensors-setup).
 pkgname=book4-edge-firmware
-pkgver=2026.11.30
+pkgver=2027.01.01
 pkgrel=1
-pkgdesc='Galaxy Book4 Edge 14": ADSP/CDSP/GPU firmware, CDSP user-PD shells and tcblaunch.exe from its own Windows, Wi-Fi c5-00302, audio topology alias, ambient light sensor config and registry (local only)'
+pkgdesc='Galaxy Book4 Edge 14": ADSP/CDSP/GPU firmware, CDSP user-PD shells and tcblaunch.exe from its own Windows, Wi-Fi c5-00302, ambient light sensor config and registry (local only)'
 arch=(any)
 license=(LicenseRef-proprietary)
 depends=(linux-firmware-qcom)
@@ -40,7 +40,6 @@ package() {
       *)  install -Dm644 "$_stage/$path" "$fw/$path" ;;
     esac
   done < "$sums"
-  # The card's topology is the CRD's (docs/audio.md): an alias, no copy.
-  install -d "$fw/qcom/x1e80100"
-  ln -s ../../../qcom/x1e80100/X1E80100-CRD-tplg.bin "$fw/qcom/x1e80100/X1E80100-GalaxyBook4Edge-tplg.bin"
+  # X1E80100-GalaxyBook4Edge-tplg.bin is now compiled and shipped by
+  # book4-edge (BSD-3-Clause dual-bus WSA/WSA2 VI feedback topology).
 }

@@ -14,9 +14,10 @@ pkgrel=1
 pkgdesc='Galaxy Book4 Edge 14": audio (UCM, PipeWire), sleep, battery, keyboard, fingerprint and boot-time services'
 arch=(any)
 url='https://github.com/n1c0la84/book4-edge-linux'
-license=(GPL-2.0-only)
+license=('GPL-2.0-only' 'BSD-3-Clause')
 depends=(bash systemd pipewire pipewire-audio wireplumber rtkit swh-plugins
          alsa-ucm-conf upower bluez-utils kmod util-linux python python-gobject)
+makedepends=(alsa-utils)
 optdepends=('keyd: Copilot key as Super'
             'fprintd: fingerprint reader daemon (book4-fingerprint-import, book4-resume-check)'
             'libfprint-sdcp: the fingerprint reader (book4-fingerprint-import)'
@@ -100,6 +101,10 @@ package() {
                  "$pkgdir/usr/share/wireplumber/wireplumber.conf.d/book4-speakers.conf"
   install -Dm644 "$u/audio/pipewire/book4-software-volume-wireplumber.conf" \
                  "$pkgdir/usr/share/wireplumber/wireplumber.conf.d/90-book4-software-volume.conf"
+  install -d "$pkgdir/usr/lib/firmware/updates/qcom/x1e80100"
+  alsatplg -c "$u/audio/topology/X1E80100-GalaxyBook4Edge.conf" \
+           -o "$pkgdir/usr/lib/firmware/updates/qcom/x1e80100/X1E80100-GalaxyBook4Edge-tplg.bin"
+  chmod 644 "$pkgdir/usr/lib/firmware/updates/qcom/x1e80100/X1E80100-GalaxyBook4Edge-tplg.bin"
 
   # Configuration the programs read only from /etc
   install -Dm644 "$u/keyboard/keyd-book4.conf"   "$pkgdir/etc/keyd/book4.conf"
