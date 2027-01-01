@@ -1,6 +1,6 @@
 # Draft — Continuous DPU 9.2 eDP AVR (48–120 Hz VRR) for Galaxy Book4 Edge 14
 
-> **Status:** Draft (2027-01-01) — awaiting user approval before posting
+> **Status:** Posted (2027-01-01) — https://github.com/omacom/omarchy-pkgs/issues/7470
 > **Target:** `omacom/omarchy-pkgs` (new issue; confirmed no existing AVR/VRR/SDC4189 issue or PR in `omacom/omarchy-pkgs` or `omacom/omarchy`)
 > **Title:** `linux-omarchy-aarch64: continuous DPU 9.2 eDP AVR (48–120 Hz VRR) for Galaxy Book4 Edge 14 (SDC4189)`
 
