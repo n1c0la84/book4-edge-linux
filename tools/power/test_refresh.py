@@ -50,12 +50,34 @@ class RefreshTests(unittest.TestCase):
         switch = Mock(return_value=Mock(returncode=0, stdout="ok"))
         with patch.dict(apply.__globals__, find_edp_monitor=lambda env: mon,
                         read_override=lambda: None, get_hypr_env=lambda: ({}, None),
-                        get_on_battery=lambda bus: True, switch_mode=switch):
+                        get_on_battery=lambda bus: True, avr_enabled=lambda: False,
+                        switch_mode=switch):
             apply("battery", "60Hz")
             switch.assert_not_called()
             with patch.dict(mon, refreshRate=120):
                 apply("battery", "60Hz")
                 switch.assert_called_once_with(mon, "60Hz", {})
+
+    def test_avr_policy(self):
+        apply = desktop["apply_target"]
+        switch = Mock(return_value=Mock(returncode=0, stdout="ok"))
+        m120 = dict(mon, refreshRate=120.0, vrr=False)
+        with patch.dict(apply.__globals__, find_edp_monitor=lambda env: m120,
+                        read_override=lambda: None, get_hypr_env=lambda: ({}, None),
+                        get_on_battery=lambda bus: True, avr_enabled=lambda: True,
+                        switch_mode=switch):
+            apply("startup", "60Hz")
+            switch.assert_called_once_with(m120, "preferred", {}, True)
+            switch.reset_mock()
+            m120["vrr"] = True
+            apply("upower", "60Hz")
+            switch.assert_not_called()
+            with patch.dict(apply.__globals__, get_on_battery=lambda bus: False):
+                apply("upower", "60Hz")
+                switch.assert_not_called()
+            with patch.dict(apply.__globals__, read_override=lambda: 60):
+                apply("cli", "60Hz")
+                switch.assert_called_once_with(m120, "60Hz", {}, False)
 
     def test_adaptive_request(self):
         ctl = Mock()

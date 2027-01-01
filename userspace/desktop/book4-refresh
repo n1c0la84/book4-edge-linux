@@ -23,6 +23,7 @@ gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
 AC_ONLINE = Path("/sys/class/power_supply/samsung-galaxybook-ac/online")
+AVR_PARAM = Path("/sys/module/msm/parameters/book4_avr")
 RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
 OVERRIDE_FILE = RUNTIME_DIR / "book4-refresh.override"
 
@@ -148,6 +149,13 @@ def read_override():
     return None
 
 
+def avr_enabled():
+    try:
+        return AVR_PARAM.read_text().strip() == "Y"
+    except OSError:
+        return False
+
+
 def get_hypr_env():
     env = os.environ.copy()
     hypr_dir = RUNTIME_DIR / "hypr"
@@ -224,26 +232,36 @@ def apply_target(reason, modeline_60, sys_bus=None):
 
     override = read_override()
     on_battery = get_on_battery(sys_bus)
+    avr = avr_enabled()
+    cur_hz = float(mon.get("refreshRate", 0.0))
+    cur_vrr = bool(mon.get("vrr", False))
     if override is not None:
         target = override
+        want_vrr = False if (avr or cur_vrr) else None
+    elif avr:
+        target = 120
+        want_vrr = True
     elif on_battery is not None:
         target = 60 if on_battery else 120
+        want_vrr = None
     else:
         return
 
-    cur_hz = float(mon.get("refreshRate", 0.0))
-    if abs(cur_hz - target) < 1.5:
+    if abs(cur_hz - target) < 1.5 and (want_vrr is None or cur_vrr == want_vrr):
         return
 
     mode = modeline_60 if target == 60 else "preferred"
-    sw = switch_mode(mon, mode, env)
+    if want_vrr is None:
+        sw = switch_mode(mon, mode, env)
+    else:
+        sw = switch_mode(mon, mode, env, want_vrr)
     if sw.returncode != 0 or sw.stdout.strip() != "ok":
         log(f"{name}: hyprctl eval failed (rc={sw.returncode}): {sw.stdout.strip()} {sw.stderr.strip()}")
         return
 
     src = "battery" if on_battery else ("AC" if on_battery is False else "unknown")
     extra = ", override" if override is not None else ""
-    log(f"{name}: {cur_hz:.2f} -> {target} Hz ({reason}, {src}{extra})")
+    log(f"{name}: {cur_hz:.2f} -> {target} Hz{' (AVR)' if want_vrr else ''} ({reason}, {src}{extra})")
 
 
 class RefreshDaemon:
@@ -411,6 +429,7 @@ def cmd_status(modeline_60):
     pwr = "battery" if on_batt else ("AC" if on_batt is False else "unknown")
     ov = read_override()
     print(f"power:    {pwr}")
+    print(f"avr:      {'enabled' if avr_enabled() else 'disabled'}")
     print(f"override: {ov if ov is not None else 'none'}")
     print(f"modeline: {modeline_60}")
     try:
@@ -418,7 +437,7 @@ def cmd_status(modeline_60):
         if mon:
             print(
                 f"active:   {mon['name']} {mon['width']}x{mon['height']}@{mon['refreshRate']:.2f} Hz "
-                f"(disabled={mon.get('disabled')}, dpms={mon.get('dpmsStatus')}, "
+                f"(vrr={mon.get('vrr')}, disabled={mon.get('disabled')}, dpms={mon.get('dpmsStatus')}, "
                 f"pos={mon.get('x')}x{mon.get('y')}, scale={mon.get('scale'):g})"
             )
         else:

@@ -45,7 +45,7 @@ does.
 | 6. Ambient light sensor + automatic brightness | **done** (25 Nov: works at EL1 and EL2 via `book4-sensors` + `book4-autobrightness`; [sensors.md](sensors.md)) |
 | 7. Hexagon NPU (`HTP0`) | **done & packaged** (30 Nov: kernel `0041` `dspsignal` + `fastrpc-book4` Queue Monitor / extended map flags + `book4-edge` NPU rules/YAML + `book4-edge-firmware` CDSP shells; 2 Dec: verified on system-packaged stack on clean boot of `7.3.4-6`, `136.91 / 46.62 tok/s`, `remoteproc1` attached; CDSP firmware `sleep_statsi.c:537` idle-wakeup crash still open) |
 | 8. Iris hardware video (`qcom-va-driver`) | **done & packaged** (2 Dec: 6 `qcom-iris` commits in `7.3.4-6` + `qcom-va-driver` `1.1.1-1`; `mpv` zero-copy `2832×1700` + Chromium YouTube AV1/H.264/HEVC/VP9 + Vulkan VPP) |
-| 9. Display awake power (`book4-refresh`) | **done** (30 Nov: 60 Hz extended-vblank on battery saves `1.27 W`, 120 Hz on AC; PSR1 Stage 1 link-standby tested & parked 2 Dec) |
+| 9. Display awake power (`book4-refresh` + AVR) | **done** (30 Nov: 60 Hz extended-vblank `-1.27 W`; 1 Jan: continuous DPU 9.2 AVR 48–120 Hz verified `-0.170 W` vs 60 Hz, zero flicker/blink, promoted to `linux-book4 7.3.4-19` + `book4-edge`; PSR1 parked 2 Dec) |
 | 10. Omarchy's own kernel (`linux-omarchy`) with our layer | **in progress** (`7.3.6-6` EL1 speakers + charging work; `pm_test=devices` passes, `pm_test=platform` fails/loses UFS in `late`/`noirq`, reported on `arewearmyet#10`) |
 
 Problems from these steps:
@@ -320,11 +320,11 @@ used for the 4.5 upgrade covers that need for now.
 - ~~**Iris hardware video decode/encode**~~: **done & packaged (2 Dec)** — 6
   kernel commits in `7.3.4-6` + `qcom-va-driver 1.1.1-1` (`mpv` zero-copy +
   Chromium YouTube AV1/H.264/HEVC/VP9, Vulkan VPP).
-- **Display dynamic refresh / PSR**: Step 1 done (30 Nov, `book4-refresh` 60 Hz
-  on battery, `-1.27 W`); PSR1 Stage 1 link-standby tested & parked (2 Dec,
-  flickers at 120 Hz). [48 Hz baseline and opt-in AVR test](display-avr.md)
-  (1 Jan). Fixed 48 Hz saved ~140 mW vs 60 Hz at 339/2047 brightness.
-  Verify AVR cadence, picture, power and s2idle before promotion.
+- **Display dynamic refresh / PSR**: **AVR done (1 Jan)** — continuous
+  DPU 9.2 AVR (48–120 Hz) verified (`-0.170 W` vs 60 Hz, `49–76 Hz`,
+  zero-blink AC plug/unplug, clean `s2idle` resume) and promoted to daily
+  `linux-book4 7.3.4-19` + `book4-edge` ([display-avr.md](display-avr.md));
+  PSR1 Stage 1 link-standby remains parked (2 Dec).
 - **External monitor over USB-C** (AUX timeouts; Rafael has the same
   failure on the 16"; linux-omarchy has many DP/PHY fixes).
 - **Headset microphone** on the jack.

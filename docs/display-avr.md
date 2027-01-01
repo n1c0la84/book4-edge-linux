@@ -1,8 +1,23 @@
 # eDP adaptive refresh on the Book4 Edge 14
 
-**1 January 2027 · fixed 48 Hz verified, AVR still experimental.**
-Daily policy remains 60 Hz on battery and 120 Hz on AC. The next test
-is the manual AVR boot below, provided the fixed 48 Hz picture was stable.
+**1 January 2027 · continuous DPU 9.2 AVR verified and promoted to daily `linux-book4 7.3.4-19` + `book4-edge`.**
+Enable/disable anytime via `userspace/modprobe/book4-avr.conf` (`options msm book4_avr=1 psr_enabled=0`) or `msm.book4_avr=0` on the kernel command line.
+
+## Verified AVR results (1 January 2027)
+
+Run on EL2 (`7.3.4-book4 #14` / `7.3.4-18` base with temporary `Book4 AVR test` UKI bind-mounting `msm.ko` at switch-root), battery, static desktop at `262/2047` brightness with autobrightness paused:
+
+| Mode | eDP vblank checks (Hz) | Mean system draw |
+|---|---|---|
+| 60 Hz before | `59.63` | `4.094 W` |
+| **AVR (48–120 Hz)** | **`50.27`, `49.81`** | **`3.959 W`** |
+| 60 Hz after | `59.63`, `59.63` | `4.164 W` |
+
+- **Power:** **`−0.170 W` (`−4.1%`)** vs mean 60 Hz control (`+0.070 W` drift between controls; ~`1.44 W` total vs native 120 Hz).
+- **Dynamic modulation (`--hold`):** `49.19 Hz` idle → `75.97 Hz` motion/scrolling → `49.05 Hz` idle (`vrr_capable=1 VRR_ENABLED=1`).
+- **AC transition:** 65 W USB-PD plug/unplug (`20000 mV 3250 mA`) with **zero modeset / zero black blink**.
+- **Visual & suspend/resume:** Zero flicker, shimmer, or brightness shift; `s2idle` nap (`17:05:13 → 17:05:26`, `1.182 s` resume) automatically re-armed `Book4 AVR: enabled=1 period=6824200` with `icc_hold` clean, `book4-resume-check: ok`, and zero DRM/underflow/timeout/GMU errors.
+- **Promotion:** Applied `0001-frame-pending.patch` + `0002-book4-avr.patch` to `book4/7.3` (`linux-book4 7.3.4-19`), packaged `userspace/modprobe/book4-avr.conf` (`options msm book4_avr=1 psr_enabled=0`), and updated `book4-refresh` to hold native `preferred` with `vrr = 1` on both AC and battery when `book4_avr=Y` (falling back to 60/120 Hz when disabled; manual `book4-refresh 60|120` overrides pass `vrr = 0`).
 
 ## Fixed-rate baseline
 
