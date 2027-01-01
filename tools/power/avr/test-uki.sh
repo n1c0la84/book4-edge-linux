@@ -56,6 +56,7 @@ version=$(pacman -Q linux-book4 | cut -d' ' -f2)
 case "$version" in
     7.3.4-16) base=57882c219c8b4819f59cb9ce9435979d7be105ce ;;
     7.3.4-17) base=47ffd94b086702230d859df11cfd9e195283a534 ;;
+    7.3.4-18) base=bf98ea550cc3fb09bcdf469ddb2a840b39326c45 ;;
     *) fail "unsupported linux-book4 version $version" ;;
 esac
 [[ $(pacman -Q linux-book4-headers) == "linux-book4-headers $version" ]] || fail "header mismatch"
