@@ -7,6 +7,10 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**1 January 2027 — [`linux-book4 7.3.4-18`: reverted `ufs-qcom` in-kernel suspend hold after `#14` EL2 GMU lockups; restored `icc_hold`](power.md#4c-vreg_l10b_1p8-overnight-sleep--standby-wrap-up-31-december1-january).**
+- **Root cause narrowing on `#14` (`7.3.4-17`) EL2:** Both EL2 boot attempts hit `3d6a000.gmu` `HFI_H2F_MSG_GX_BW_PERF_VOTE` timeouts → `Timeout waiting for GMU OOB set GPU_SET: 0x4` → continuous `hangcheck detected gpu lockup` (`boot -2` hung at `16:22:02` before `book4-el2-sleep` forced `state_synced` at `16:22:04` and before `soundwire-qcom` probed at `16:22:03`; `boot -1` hung right after login at `16:25:28`). `0/7` prior `#13` EL2 boots and `0/1` `#14` EL1 boot had any GMU error. Ruled out `qcom_icc_set()` (0 `pr_err` calls), `soundwire-qcom` (not yet probed in `boot -2`), `samsung-galaxybook-ec` (I2C only), and `90-book4-usb2-power.rules` (clean on `#13` EL2 & `#14` EL1).
+- **Fix (Option A):** Reverted `86ca64f9aacb` (`ufs-qcom` suspend hold) on `book4/7.3` (`bf98ea550cc3`), bumped `linux-book4` to `7.3.4-18`, and restored unconditional `icc_hold` (5 awake UFS clock holds + `suspend_only=1` paths) in `userspace/standby/book4-el2-sleep`. Kept the other 4 DHH wins (`90-book4-usb2-power.rules`, `qcom_icc_set`, `soundwire-qcom` `hclk` checks, `samsung-galaxybook-ec` battery refresh hardening).
+
 **1 January 2027 — [AVR installer corrected for late msm loading](display-avr.md#test-order).**
 - Setup stopped before writing the ESP because the Book4 initramfs omits kms and blacklists msm. Replaced the early-module assumption with a test-only bind mount at switch-root, guarded by a stock module checksum. The installed module and depmod indexes stay intact. Reboot normally before package updates.
 - Verified a throwaway UKI and ARM64 QEMU switch-root with the test module, plus fallback on checksum mismatch. No hardware AVR boot yet. Rerun `bash tools/power/avr/test-uki.sh setup` as the desktop user without undo.
