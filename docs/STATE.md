@@ -7,8 +7,9 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
-**1 January 2027 — [SDC4189 adaptive refresh experiment](display-avr.md), built only.**
-- Verified live EDID and calculated 48 Hz (vtotal 4580). Added a fixed-brightness 60/48/60 and 60/AVR/60 harness with KMS/vblank readback. Hyprland and the user bus were inaccessible and the shell had no DRM node, so picture, watts and s2idle remain untested.
+**1 January 2027 — [SDC4189 fixed 48 Hz saves ~140 mW vs 60 Hz](display-avr.md#fixed-rate-baseline).**
+- Owner's 60/48/60 run on 7.3.4-book4 #13 (-16) at 339/2047 brightness measured 4.050 / 3.910 / 4.049 W. Vblank reached 47.84 and 47.75 Hz at vtotal 4580, then returned to 59.92 Hz. Fixed modes only (VRR_ENABLED=0). No kernel warnings during the run. Both services restarted. Visual stability unconfirmed.
+- The AVR helper now checks Limine's generated menu on setup and undo. Next, if the 48 Hz picture was stable, boot the manual AVR entry to check idle/motion cadence, AC transitions, power and s2idle.
 - Built the opt-in DPU 9.2 AVR module with the upstream frame_pending fix on 7.3.4-16 and verified a temporary UKI fixture. No install or reboot. Daily 60/120 policy unchanged. Omarchy's fastset requires a mode pair absent here. PSR stays parked pending a separate direct-SDP and link-standby test.
 
 **1 January 2027 — [DHH `omarchy-pkgs` backports (`linux-book4 7.3.4-17` + `a200000.usb` runtime PM), online CI `#53125731004` green, & 4C (`vreg_l10b_1p8`) overnight sleep (`0.273 W`, `16.13 mA`)](power.md#4c-vreg_l10b_1p8-overnight-sleep--standby-wrap-up-31-december1-january).**

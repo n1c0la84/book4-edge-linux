@@ -1,9 +1,32 @@
 # eDP adaptive refresh on the Book4 Edge 14
 
-**1 January 2027 · experimental, built only.** Daily policy remains 60 Hz
-on battery and 120 Hz on AC. No measured 48 Hz or AVR result yet. The
-agent could read the live EDID and EC but could not access Hyprland, the
-user bus, DRM device nodes or the ESP. No suspend was initiated.
+**1 January 2027 · fixed 48 Hz verified, AVR still experimental.**
+Daily policy remains 60 Hz on battery and 120 Hz on AC. The next test
+is the manual AVR boot below, provided the fixed 48 Hz picture was stable.
+
+## Fixed-rate baseline
+
+Owner's Hyprland run on 7.3.4-book4 #13 (-16), 15:52–15:56 CET, on
+battery with autobrightness paused at 339/2047 (16.6% of backlight scale).
+The default run takes 45 EC samples per leg after settling.
+
+| Fixed mode | eDP vblank checks (Hz) | Mean system draw |
+|---|---|---|
+| 60 Hz before | 59.92, 59.66 | 4.050 W |
+| 48 Hz | 47.84, 47.75 | 3.910 W |
+| 60 Hz after | 59.92, 59.92 | 4.049 W |
+
+The two controls averaged 4.0495 W and differed by 1 mW. The middle
+leg saved **about 140 mW (3.4%)** against their mean. The November
+1.27 W result used a different brightness, so these two measurements
+should be compared separately.
+
+The daily driver exposed no vrr_capable property (-1 in rate.c) and
+VRR_ENABLED stayed 0. This verifies fixed extended blanking and the
+return to 60 Hz. Visual flicker wasn't reported either way. No kernel
+warnings or errors appeared during the run. The user journal confirms
+both services restarted at 15:55:53. AVR cadence, AC transitions, power
+and suspend/resume still need a separate run.
 
 ## Why test AVR first
 
@@ -83,7 +106,7 @@ bash tools/power/avr/test-uki.sh setup
 The check uses a synthetic initramfs. Setup requires matching 7.3.4-16
 or -17 packages and a daily EL2 UKI containing uncompressed msm.ko.
 It appends a module archive to a **copy** of the initramfs, verifies
-the payload and adds a manual Limine entry. No rootfs module or default
+the payload and checks the manual Limine entry after regeneration. No rootfs module or default
 entry changes. The test module and UKI are unsigned. The module may
 taint the kernel. Save work before booting **Book4 AVR test** once.
 If the panel blanks, reboot to the normal entry. Do not unload live msm.

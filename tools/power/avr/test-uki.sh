@@ -14,8 +14,29 @@ begin='# >>> book4-avr-test'
 end='# <<< book4-avr-test'
 module=usr/lib/modules/$rel/kernel/drivers/gpu/drm/msm/msm.ko
 stub=/usr/lib/systemd/boot/efi/linuxaa64.efi.stub
+entry="    path: boot():${test_uki#/boot}"
 action=${1:-check}
 fail() { echo "error: $*" >&2; exit 1; }
+# The general "menu" command can suppress Limine errors. Check the actual
+# menu before recommending a reboot or removing a referenced test image.
+refresh_menu() {
+    local config
+    sudo book4-boot limine
+    config=$(sudo cat /boot/limine.conf)
+    check_menu "$config"
+}
+check_menu() {
+    local config=$1
+    [[ -n $config ]] || fail "empty Limine configuration"
+    if [[ $action == setup ]]; then
+        grep -Fxq "$entry" <<< "$config" || fail "AVR entry missing, run undo before retrying"
+        grep -Fxq 'default_entry: 1' <<< "$config" &&
+            [[ $(awk '/^    path: / { print; exit }' <<< "$config") == "    path: boot():${daily#/boot}" ]] ||
+            fail "unexpected Limine default, inspect /boot/limine.conf before rebooting"
+    elif grep -Fq "${test_uki#/boot}" <<< "$config"; then
+        fail "Limine still references the test UKI, leaving it in place"
+    fi
+}
 [[ $EUID != 0 ]] || fail "run as yourself"
 case "$action" in
     undo)
@@ -24,7 +45,7 @@ case "$action" in
             sudo grep -Fxq "$end" "$extra" || fail "missing end marker in $extra"
             sudo sed -i "\|^$begin$|,\|^$end$|d" "$extra"
         fi
-        sudo book4-boot menu
+        refresh_menu
         sudo rm -f "$test_uki"
         exit ;;
     check|setup) ;;
@@ -108,8 +129,8 @@ $begin
 /Omarchy ($rel) - Book4 AVR test
     protocol: efi
     resolution: 1024x768
-    path: boot():/EFI/Linux/test-book4-avr-el2.efi
+$entry
 $end
 EOF
-sudo book4-boot menu
+refresh_menu
 echo "Select Book4 AVR test manually once. Daily remains the default."

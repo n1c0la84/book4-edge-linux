@@ -323,7 +323,8 @@ used for the 4.5 upgrade covers that need for now.
 - **Display dynamic refresh / PSR**: Step 1 done (30 Nov, `book4-refresh` 60 Hz
   on battery, `-1.27 W`); PSR1 Stage 1 link-standby tested & parked (2 Dec,
   flickers at 120 Hz). [48 Hz baseline and opt-in AVR test](display-avr.md)
-  prepared 1 Jan. Verify power, actual cadence and s2idle before promotion.
+  (1 Jan). Fixed 48 Hz saved ~140 mW vs 60 Hz at 339/2047 brightness.
+  Verify AVR cadence, picture, power and s2idle before promotion.
 - **External monitor over USB-C** (AUX timeouts; Rafael has the same
   failure on the 16"; linux-omarchy has many DP/PHY fixes).
 - **Headset microphone** on the jack.
