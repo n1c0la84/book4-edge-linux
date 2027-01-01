@@ -110,7 +110,7 @@ def test(args, modes, tmp):
                 use_avr = adaptive and i == 1
                 if i:
                     changed = True
-                    switch(env, mon, modes[hz], hz, True if use_avr else None)
+                    switch(env, mon, modes[hz], hz, True if use_avr else (False if adaptive else None))
                     check_rate(tool, card, hz, use_avr)
                     changed = hz != 60
                     check_log(start)
@@ -135,7 +135,7 @@ def test(args, modes, tmp):
                 print(f"{label}: {watts[-1]:.3f} W", flush=True)
         finally:
             if changed:
-                switch(env, mon, modes[60], 60)
+                switch(env, mon, modes[60], 60, False if adaptive else None)
         check_log(start)
     if args.hold:
         return

@@ -63,6 +63,8 @@ class RefreshTests(unittest.TestCase):
         with patch.dict(switch.__globals__, run_hyprctl=ctl):
             switch(mon, "preferred", {}, True)
             self.assertIn("scale = 1.5, transform = 0, vrr = 1", ctl.call_args.args[0][1])
+            switch(mon, "60Hz", {}, False)
+            self.assertIn("scale = 1.5, transform = 0, vrr = 0", ctl.call_args.args[0][1])
             switch(mon, "preferred", {})
             self.assertNotIn("vrr", ctl.call_args.args[0][1])
 
