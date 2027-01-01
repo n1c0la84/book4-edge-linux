@@ -1,0 +1,126 @@
+# DRAFT, not sent. Plain-text mail for git send-email / a mail client.
+# Before sending (see the checklist at the end), remove these # lines.
+#
+# In-Reply-To: <20261216080323.19893-1-srinivas.kandagatla@oss.qualcomm.com>
+# References: <20261216080323.19893-1-srinivas.kandagatla@oss.qualcomm.com>
+#             <20261216080323.19893-9-srinivas.kandagatla@oss.qualcomm.com>
+# To:  Srinivas Kandagatla <srinivas.kandagatla@oss.qualcomm.com>
+#      Ravi Hothi <ravi.hothi@oss.qualcomm.com>
+# Cc:  Mark Brown <broonie@kernel.org>
+#      linux-sound@vger.kernel.org
+#      linux-arm-msm@vger.kernel.org
+#      alsa-devel@alsa-project.org
+
+Subject: Re: [PATCH v6 00/25] ASoC: qcom: AudioReach Active speaker protection for WSA88xx
+
+Hi Srinivas, Ravi,
+
+I saw that v6 was tested on WSA8845 platforms (T14s Gen 6/7 and Glymur
+CRD), so I wanted to share findings from bringing up live dual-bus V/I
+sense capture on four WSA8835 amplifiers on a Samsung Galaxy Book4 Edge
+14" (X1E80100: two WSA8835 on lpass_wsamacro/swr0 and two on
+lpass_wsa2macro/swr3, raw V/I capture via WSA_CODEC_DMA_TX_0 and
+WSA_CODEC_DMA_TX_1 on a 7.3.4-based kernel).
+
+Confirmation of patch 08 (wsa883x: add VI sense capture DAI)
+------------------------------------------------------------
+
+Moving VISENSE to source_ports with ch_mask = 0x3 (mainline 9728b328d7ad),
+giving it a separate VI capture DAI, and programming
+SWRS_SCP_HOST_CLK_DIV2_CTL_BANK(next_bank) = 0x01 in .bus_config matches
+what was needed on all four WSA8835 here:
+
+- Without HOST_CLK_DIV2_CTL = 0x01, every VI word was a full-scale
+  oscillation, clipped ~50% of the time, and independent of playback.
+- With it set to 0x01, simultaneous capture across all four speakers on
+  both buses (24 kHz and 48 kHz) delivers zero-clipping, linear V/I
+  waveforms (38-49 dB SNR). Stepped-sine impedance sweeps match across
+  left and right (woofers within ~1% with a 620 Hz resonance; tweeters
+  within 0.1% with capacitive phase from their series DC-blocking cap)
+  and capture survives s2idle cleanly.
+
+Three gaps we hit on WSA8835 / X1E80100
+---------------------------------------
+
+1) lpass-wsa-macro.c speaker protection path initialisation
+
+v6 does not touch sound/soc/codecs/lpass-wsa-macro.c (neither does
+mainline 7.5-rc1 or your glymur WIP branch). On X1E80100
+(LPASS_CODEC_VERSION_2_5), wsa_macro_component_probe() leaves
+CDC_WSA_TOP_TOP_CFG1 at 0x00 and bit 0 of
+CDC_WSA_TX{0..3}_SPKR_PROT_PATH_CFG0 cleared (0x02 default). Qualcomm's
+downstream bolero and lpass-cdc WSA macro drivers set TOP_CFG1 bits 1:0
+(0x03) and bit 0 of each TXn_SPKR_PROT_PATH_CFG0 (0x01) at probe.
+
+On Galaxy Book4 Edge 14", without those writes the VI feedback DMA only
+carries a constant fill pattern (0x80008000) even when the macro VI
+paths (WSA_SPKR_VI_{1,2}) and amplifier VISENSE ports are all enabled.
+Here is what we applied in wsa_macro_component_probe():
+
+	snd_soc_component_update_bits(comp, CDC_WSA_TOP_TOP_CFG1, 0x03, 0x03);
+	snd_soc_component_update_bits(comp, CDC_WSA_TX0_SPKR_PROT_PATH_CFG0, 0x01, 0x01);
+	snd_soc_component_update_bits(comp, CDC_WSA_TX1_SPKR_PROT_PATH_CFG0, 0x01, 0x01);
+	snd_soc_component_update_bits(comp, CDC_WSA_TX2_SPKR_PROT_PATH_CFG0, 0x01, 0x01);
+	snd_soc_component_update_bits(comp, CDC_WSA_TX3_SPKR_PROT_PATH_CFG0, 0x01, 0x01);
+
+Does the ADSP SP_VI module initialise these differently on T14s Gen 6,
+or does lpass-wsa-macro.c need this for both raw VI and SP_VI?
+
+2) wsa883x.c reg_init[] VI sense ADC settings
+
+Both mainline and v6 patch 08 leave reg_init[] in
+sound/soc/codecs/wsa883x.c untouched. That table originated from
+Qualcomm's downstream driver, which applies entries as masked updates
+({reg, mask, val}), whereas upstream regmap_multi_reg_write() writes
+whole 8-bit registers:
+
+- WSA883X_ADC_6:   reset default is 0x08; downstream sets bit 1 -> 0x0a,
+                   while upstream writes raw 0x02 (clearing bit 3).
+- WSA883X_ISENSE2: reset default is 0x20; downstream sets bits 7:5 to
+                   010 -> 0x40, while upstream leaves it at 0x20.
+- WSA883X_ADC_2:   reset default is 0x40; upstream writes 0x00 (clearing
+                   bit 6).
+
+On our four WSA8835, writing ISENSE2 = 0x40, ADC_6 = 0x0A, and leaving
+ADC_2 at its reset value 0x40 produced clean, unclipped linear V/I
+impedance sweeps across all four amplifiers:
+
+  @@ -1001,7 +1001,8 @@ static const struct reg_sequence reg_init[] = {
+   	{WSA883X_PA_FSM_BYP, 0x00},
+  -	{WSA883X_ADC_6, 0x02},
+  +	{WSA883X_ISENSE2, 0x40},
+  +	{WSA883X_ADC_6, 0x0A},
+   ...
+  -	{WSA883X_ADC_2, 0x00},
+   	{WSA883X_ADC_7, 0x85},
+
+Could you double-check ADC_2 bit 6 against the WSA883x register docs
+alongside ADC_6 and ISENSE2? (Note also that we have not isolated
+whether ADC_2 = 0x00 vs 0x40 affects V/I linearity on its own.)
+
+3) wsa883x thermal zone registration (patches 09 and 22)
+
+Patch 09 registers the "wsa-<bus>-<uid>" tripless thermal zone only in
+wsa884x.c, not wsa883x.c (which already implements wsa883x_get_temp()
+and hwmon). Since patch 22 (x1e80100_register_sp_speakers()) looks up
+"wsa-<bus>-<uid>" for every "VI" DAI on WSA_CODEC_DMA_RX_0, WSA883x
+boards will log "no thermal zone ...; SP T0 kcontrol will read 0 for
+this slot" unless wsa883x.c mirrors patch 09.
+
+Happy to test a v7 or follow-up wsa883x patches on the Book4 Edge 14"
+(4x WSA8835).
+
+Thanks,
+Nicola Nicodemo
+
+# ---------------------------------------------------------------------
+# Checklist before sending (owner):
+# [ ] Check lore.kernel.org/linux-sound for a v7 since 16 Dec 2026 before
+#     sending; if v7 is out, update In-Reply-To / References / Subject.
+# [ ] Confirm no private/proprietary references remain anywhere in the body.
+# [ ] Decide whether to send this as a review reply first or follow up with
+#     standalone patches for lpass-wsa-macro.c / wsa883x.c after Srinivas
+#     replies.
+# [ ] Remove all # comment lines above and below before sending.
+# [ ] Send as plain text (git send-email or a mail client in plain-text
+#     mode). Do not add Signed-off-by: to a review reply.
