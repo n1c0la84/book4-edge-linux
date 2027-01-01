@@ -7,6 +7,11 @@ what to do next and where it is heading (stock Omarchy plus a Book4 layer on
 top), with the scripts, the kernel port analysis to Anatase's 7.3 and the
 boot move from GRUB/Fedora to Limine.
 
+**1 January 2027 — [VI capture test built for EL2 7.3.4-19](audio.md#vi-test-build-on-73). Hardware verification pending.**
+- Separate worktree `~/src/linux-book4-spk`, branch `book4/7.3-spk`, tip `9187d065023f` on `9698be7ef89c`. Built six modules against the installed headers and checked the complete EL2 DTB delta. Daily kernel, gain handling, UFS holds, boot entries and installed files unchanged.
+- Private helpers `~/book4-vi.sh` (manual Limine test, check/setup/status/undo) and `~/book4-vi-map.py` (quiet left/right tags, local recordings under `~/src/qcaudio-re/vi-capture/`). The private test topology stays local. Fixture UKI checks passed. ARM64 QEMU verified the seven file mounts, checksum rejection and rollback. No installation, reboot or speaker test yet.
+- Next run `bash ~/book4-vi.sh setup` as the desktop user, select **Book4 VI test** manually, then check status and identify the two TX0 words at 48 kHz before trying 24 kHz. Return to daily before package changes. No automatic protection.
+
 **1 January 2027 — [Speaker VI port review](audio.md#vi-port-review-1-january-2027) and upstream checks.**
 - Daily EL2 `7.3.4-19` unchanged. The old VI link already listed both buses. Verify which pair supplied the two captured words before extending capture. The 7.3 DTS routes WSA/swr0 left and WSA2/swr3 right. Ten of twelve patches through `c23b7c21cc4f` applied to scratch copies. The board DTS and S32_LE change need adaptation. No build or hardware test.
 - The [v6 series](https://patchew.org/linux/20261216080323.19893-1-srinivas.kandagatla%40oss.qualcomm.com/) covers WSA883x and keeps VI inside the DSP. Its capture DAI is absent from 7.4, the 7.5 merge window snapshot, next-20261229 and the sound trees checked. Keep raw capture experiments separate.

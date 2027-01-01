@@ -334,9 +334,9 @@ used for the 4.5 upgrade covers that need for now.
   clean-boot pass verified on `7.3.4-6` (`2 Dec`, `136.91 / 46.62 tok/s`,
   `qualcomm/fastrpc#377`). **Remaining bug:** Qualcomm CDSP firmware
   `sleep_statsi.c:537` crash on wake after long idle.
-- **[Speaker VI feedback](audio.md#vi-port-review-1-january-2027)**. Recheck
-  the two measured words against individual amps on a separate 7.3 test
-  branch, then trace both buses through the DSP topology. Track v6 for
+- **[Speaker VI feedback](audio.md#vi-test-build-on-73)**. The separate
+  7.3 VI build is ready for its first manual boot. Map the two words to
+  individual amps, then trace both buses through the DSP topology. Track v6 for
   DSP protection separately from raw PCM capture.
 - **Hibernation**: `Stewings` proved hibernation works on `7.3` at EL1
   (`jglathe#102`: Omarchy `2280–2298` + `a6xx` zap-shader reload fix); low

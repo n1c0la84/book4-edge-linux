@@ -324,3 +324,54 @@ ASoC for-7.5/for-next and sound for-next. Mainline already has the
 [offset2 guard](https://github.com/torvalds/linux/commit/03f82dc5f17577990139a14af7de0e99ad6cb321)
 and a default channel map limit of 12, enough for the old ten-codec
 link. Daily 7.3 still has a limit of eight and lacks the guard.
+
+## VI test build on 7.3
+
+On 1 January 2027 the separate `book4/7.3-spk` branch reached
+`9187d065023f` on daily `9698be7ef89c`. Eight changes from the old test
+branch applied directly. Two were adapted for the current capture flags
+and 14-inch DTS. The 16-inch DT and shared DTSI are unchanged. This first
+test omits the undocumented macro write and the DSP module configuration
+patch (the raw capture graph has no protection module). The PA gain path,
+volume ceilings, limiter, crossover and silent pilot defaults are unchanged.
+
+[build.sh](../tools/audio/vi/build.sh) uses the prepared test worktree
+and the installed `linux-book4-headers 7.3.4-19` for external Kbuild.
+It checks the six modules' names, vermagic and dependencies against the
+installed copies. [check-dtb.py](../tools/audio/vi/check-dtb.py) reconstructs
+the permitted VI changes on a copy of the packaged EL2 tree and compares
+the entire sorted result with the newly compiled, EL2-overlaid DTB.
+Both checks passed. Deliberately changed GPU status and VI routing failed
+the comparison as expected.
+
+The local helper reproduces the current CRD and October TX0 test binaries
+byte for byte before appending just the VI graph to the current CRD.
+This keeps MultiMedia7 and its display audio route. The new image adds
+MultiMedia8, two packed S32_LE words on WSA TX0. A separate boot is
+necessary because the DT, modules and topology belong together.
+
+1. As the desktop user run `bash ~/book4-vi.sh check` for a disposable
+   fixture, or `bash ~/book4-vi.sh setup` to check the actual daily UKI
+   and add a manual **Book4 VI test** entry. The default stays daily.
+2. Select the test entry once. Run `bash ~/book4-vi.sh status`. Stop
+   if any mount, driver or PCM is missing, or audio behaves abnormally.
+3. Select Speakers, unplug headphones, pause other playback, set 20–35%
+   and let the sink idle. Run `python3 -I ~/book4-vi-map.py`. The probe
+   opens VI before playback, checks the negotiated format and sends four
+   faded, channel-specific tags through the crossover. It restores the
+   three VI routing switches on exit. No microphone or gain writes.
+4. Compare both halves of each word against the left and right tags.
+   The archived clean divider measurement used 48 kHz, so start there.
+   With a clean result, repeat with `python3 -I ~/book4-vi-map.py 24000`.
+   Startup rail hits are reported separately. Stop on steady clipping,
+   missing data, a bus clash or a wedge. Do not increase gain or unbind
+   SoundWire. Channel tags identify routing. Confirm physical amp identity
+   independently before inferring which pair still needs capture.
+5. Reboot normally to remove all overrides, then run
+   `bash ~/book4-vi.sh undo` to remove the test menu entry and UKI.
+   Do this before updating packages.
+
+The fixture verified the UKI sections and embedded payloads. ARM64 QEMU
+exercised the bind script with stock files, an invalid checksum and a
+failed final mount. The mapping analyzer was exercised with synthetic
+samples. Live boot, playback, VI, suspend and the second pair remain open.
